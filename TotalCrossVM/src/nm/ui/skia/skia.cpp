@@ -44,6 +44,8 @@
 #include "include/core/SkPathEffect.h"
 #include "include/core/SkGraphics.h"
 #include "include/core/SkSurface.h"
+#include "include/gpu/GrDirectContext.h"
+#include "include/gpu/GrRecordingContext.h"
 #include "include/core/SkString.h"
 #include "include/core/SkTime.h"
 #include "include/core/SkCanvas.h"
@@ -177,14 +179,44 @@ void initSkia(int w, int h, void * pixels, int pitch, uint32_t pixelformat)
     flushSkia();
 }
 
-void destroySkiaScreen()
+enum SkiaScreenCleanupMode
+{
+    kReleaseSkiaScreenWrappers,
+    kReleaseSkiaScreenGpuResources,
+    kAbandonSkiaScreenGpuResources
+};
+
+static void cleanupSkiaScreen(enum SkiaScreenCleanupMode mode)
 {
 #if TC_GRAPHICS_SOFTWARE
     delete canvas;
 #endif
+#if TC_GRAPHICS_GLES
+    GrDirectContext *directContext = surface
+        ? GrAsDirectContext(surface->recordingContext()) : nullptr;
+    if (directContext && mode == kReleaseSkiaScreenGpuResources)
+        directContext->releaseResourcesAndAbandonContext();
+    else if (directContext && mode == kAbandonSkiaScreenGpuResources)
+        directContext->abandonContext();
+#endif
     canvas = nullptr;
     bitmap.reset();
     surface.reset();
+}
+
+void destroySkiaScreen()
+{
+    cleanupSkiaScreen(kReleaseSkiaScreenWrappers);
+}
+
+void releaseSkiaScreenBeforeEglTeardown()
+{
+    cleanupSkiaScreen(kReleaseSkiaScreenGpuResources);
+}
+
+void abandonSkiaScreenBeforeEglTeardown()
+{
+    cleanupSkiaScreen(kAbandonSkiaScreenGpuResources);
 }
 
 void flushSkia()

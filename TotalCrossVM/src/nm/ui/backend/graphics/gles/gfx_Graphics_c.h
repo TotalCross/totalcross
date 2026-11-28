@@ -9,6 +9,7 @@
 #if defined(ANDROID) || (defined(TC_OS_ANDROID) && TC_OS_ANDROID)
  #define TC_GLES_ANDROID 1
  #include "../skia/skia.h"
+ #include "../../../android_skia_egl_lifecycle.h"
  #include <android/native_window.h>
  #include <android/native_window_jni.h>
  #include <GLES2/gl2.h>
@@ -98,6 +99,77 @@ static void androidDestroyEGL(ScreenSurfaceEx extension)
    extension->graphicsInitialized = false;
 }
 
+static int androidEglContextValidForSkiaCleanup(void *userData)
+{
+   ScreenSurfaceEx extension = (ScreenSurfaceEx)userData;
+   EGLint configId;
+   EGLint width;
+   EGLint height;
+   EGLint error;
+
+   if (extension == null || extension->display == EGL_NO_DISPLAY
+         || extension->surface == EGL_NO_SURFACE
+         || extension->context == EGL_NO_CONTEXT)
+      return false;
+   if (!eglQueryContext(extension->display, extension->context,
+            EGL_CONFIG_ID, &configId))
+   {
+      error = eglGetError();
+      debug("eglQueryContext() failed before Skia cleanup: %d", error);
+      return false;
+   }
+   if (!eglQuerySurface(extension->display, extension->surface, EGL_WIDTH, &width)
+         || !eglQuerySurface(extension->display, extension->surface, EGL_HEIGHT, &height))
+   {
+      error = eglGetError();
+      debug("eglQuerySurface() failed before Skia cleanup: %d", error);
+      return false;
+   }
+   return true;
+}
+
+static int androidEglContextCurrentForSkiaCleanup(void *userData)
+{
+   ScreenSurfaceEx extension = (ScreenSurfaceEx)userData;
+   return extension != null
+         && eglGetCurrentDisplay() == extension->display
+         && eglGetCurrentContext() == extension->context
+         && eglGetCurrentSurface(EGL_DRAW) == extension->surface
+         && eglGetCurrentSurface(EGL_READ) == extension->surface;
+}
+
+static int androidMakeEglContextCurrentForSkiaCleanup(void *userData)
+{
+   ScreenSurfaceEx extension = (ScreenSurfaceEx)userData;
+   EGLint error;
+   if (extension == null || !eglMakeCurrent(extension->display,
+            extension->surface, extension->surface, extension->context))
+   {
+      error = eglGetError();
+      debug("eglMakeCurrent() failed before Skia cleanup: %d", error);
+      return false;
+   }
+   return true;
+}
+
+static void androidPrepareSkiaForEglTeardown(ScreenSurfaceEx extension)
+{
+   TAndroidSkiaEglCleanupOps operations;
+   operations.userData = extension;
+   operations.contextIsValid = androidEglContextValidForSkiaCleanup;
+   operations.contextIsCurrent = androidEglContextCurrentForSkiaCleanup;
+   operations.makeContextCurrent = androidMakeEglContextCurrentForSkiaCleanup;
+
+   if (androidSkiaEglContextReadyForCleanup(&operations))
+   {
+      releaseSkiaScreenBeforeEglTeardown();
+   }
+   else
+   {
+      abandonSkiaScreenBeforeEglTeardown();
+   }
+}
+
 static void androidReleaseNativeWindow(ScreenSurfaceEx extension)
 {
    if (extension != null && extension->window != null)
@@ -137,6 +209,7 @@ static bool androidApplySurfaceChange(JNIEnv *env, jobject javaSurface,
 
    if (nativeSurfaceChanged)
    {
+      androidPrepareSkiaForEglTeardown(extension);
       if (hadGraphics)
          androidDestroyEGL(extension);
       androidReleaseNativeWindow(extension);
@@ -170,7 +243,8 @@ static bool androidApplySurfaceChange(JNIEnv *env, jobject javaSurface,
    surfaceWillChange = false;
    realAppH = (*env)->CallStaticIntMethod(env, applicationClass, jgetHeight);
 
-   if (nativeSurfaceChanged && hadGraphics && !initGLES(&screen))
+   if ((nativeSurfaceChanged && hadGraphics)
+         || (!extension->graphicsInitialized && screen.pixels != null))
    {
       screen.surfaceReady = false;
       surfaceWillChange = true;
@@ -430,6 +504,7 @@ void graphicsDestroy(ScreenSurface screenSurface, int32 isScreenChange)
    if (!isScreenChange)
    {
       ScreenSurfaceEx extension = SCREEN_EX(screenSurface);
+      androidPrepareSkiaForEglTeardown(extension);
       androidDestroyEGL(extension);
       androidReleaseNativeWindow(extension);
       xfree(screenSurface->extension);
