@@ -123,14 +123,15 @@ std::vector<std::unique_ptr<SkiaImageSurface>> imageSurfaces;
 
 std::map<std::string, int> typefaceIndexMap;
 
-void initSkia(int w, int h, void * pixels, int pitch, uint32_t pixelformat)
+int32_t initSkia(int w, int h, void * pixels, int pitch, uint32_t pixelformat)
 {
     SKIA_TRACE()
     destroySkiaScreen();
 #if TC_GRAPHICS_SOFTWARE
-    bitmap.installPixels(SkImageInfo::Make(w,
+    if (!bitmap.installPixels(SkImageInfo::Make(w,
                                            h,
-                                           (SkColorType) colorType(pixelformat), kPremul_SkAlphaType), pixels, pitch);
+                                           (SkColorType) colorType(pixelformat), kPremul_SkAlphaType), pixels, pitch))
+        return false;
     canvas = new SkCanvas(bitmap);
 #elif TC_GRAPHICS_GLES
     // To use Skia's GPU backend, a OpenGL context is needed. Skia uses the "Gr" library to abstract
@@ -138,6 +139,8 @@ void initSkia(int w, int h, void * pixels, int pitch, uint32_t pixelformat)
     // a GL context and produce a valid rendertarget out of it for rendering.
     auto interface = GrGLMakeNativeInterface();
     sk_sp<GrDirectContext> grContext(GrDirectContext::MakeGL(interface));
+    if (!grContext)
+        return false;
 
     GLint defaultFBO;
     glGetIntegerv(GL_FRAMEBUFFER_BINDING, &defaultFBO);
@@ -155,8 +158,19 @@ void initSkia(int w, int h, void * pixels, int pitch, uint32_t pixelformat)
     sk_sp<SkSurface> gpuSurface = SkSurface::MakeFromBackendRenderTarget(
         grContext.get(), render_target, kBottomLeft_GrSurfaceOrigin,
         kRGB_888x_SkColorType, nullptr, &surface_props);
+    if (!gpuSurface)
+    {
+        grContext->releaseResourcesAndAbandonContext();
+        return false;
+    }
 
     SkCanvas *gpuCanvas = gpuSurface->getCanvas();
+    if (!gpuCanvas)
+    {
+        grContext->releaseResourcesAndAbandonContext();
+        gpuSurface.reset();
+        return false;
+    }
 
     // We cache a reference for the surface and canvas for later use.
     surface = gpuSurface;
@@ -177,6 +191,7 @@ void initSkia(int w, int h, void * pixels, int pitch, uint32_t pixelformat)
     backPaint.setAntiAlias(true);
     canvas->clear(SK_ColorWHITE);
     flushSkia();
+    return true;
 }
 
 enum SkiaScreenCleanupMode

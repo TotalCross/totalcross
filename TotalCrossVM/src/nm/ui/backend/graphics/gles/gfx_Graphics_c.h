@@ -431,7 +431,12 @@ int32 initGLES(ScreenSurface screenSurface)
    glStencilMask(0xffffffff);
    glClear(GL_COLOR_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
 
-   initSkia(width, height, NULL, screenSurface->pitch, screenSurface->pixelformat);
+   if (!initSkia(width, height, NULL, screenSurface->pitch, screenSurface->pixelformat))
+   {
+      androidPrepareSkiaForEglTeardown(extension);
+      androidDestroyEGL(extension);
+      return false;
+   }
    return true;
 }
 #endif
@@ -491,8 +496,16 @@ int32 graphicsCreateScreenSurface(ScreenSurface screenSurface)
    screenSurface->pixels = (uint8*)1;
 
 #ifdef SKIA_H
-   initSkia(screenSurface->screenW, screenSurface->screenH, NULL,
-         screenSurface->pitch, screenSurface->pixelformat);
+   if (!initSkia(screenSurface->screenW, screenSurface->screenH, NULL,
+         screenSurface->pitch, screenSurface->pixelformat))
+   {
+#if TC_GLES_ANDROID
+      ScreenSurfaceEx extension = SCREEN_EX(screenSurface);
+      androidPrepareSkiaForEglTeardown(extension);
+      androidDestroyEGL(extension);
+#endif
+      return false;
+   }
 #endif
 
    return screenSurface->pixels != null;
