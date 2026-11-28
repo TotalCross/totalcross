@@ -75,4 +75,14 @@ valid-current Skia cleanup, EGL destruction/recreation, and replacement Skia
 initialization in `M5-api36-diagnostic-lifecycle-excerpt.log`. Full logcats
 remain outside Git under `/tmp/codex-android-skia-egl-m5-api36/`; the compact
 validation report is `M5-api36-validation.md`. API 35 and API 29 have not
-started.
+started at that API 36 checkpoint.
+
+M5 API 35 functional validation used the same default-off ARM64 Release
+runtime and compatible APKs. Permission and filesystem outcomes, source log
+hashes, and API 35 device identity are in `M5-api35-scenario-results.json`;
+exact pixel counts, samples, image bounds, and screenshot hashes are in
+`M5-api35-pixel-assertions.json`. The six graphics captures are
+`M5-api35-*.png`; marker log excerpts are in
+`M5-api35-permission-excerpts.log`. Full logcats remain outside Git under
+`/tmp/codex-android-skia-egl-m5-api35/`. Default-off API 35 EGL replacement
+was not established; no diagnostic replacement control was repeated.

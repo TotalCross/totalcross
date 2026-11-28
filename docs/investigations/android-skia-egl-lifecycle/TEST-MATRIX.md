@@ -155,7 +155,7 @@ in `evidence/M4-api30-five-replacements.json`.
 | Default-off EGL replacement event assertion | Logging suppressed in default-off run; replacement itself not recorded | NOT_RUN |
 | Equivalent diagnostic Settings-return replacement | Cleanup end precedes EGL destroy; new EGL current precedes Skia init end | PASS |
 | Native crash scan | No `Fatal signal`, `SIGSEGV`, `SIGABRT`, `FATAL EXCEPTION`, or `Abort message` matches | PASS |
-| API 35 and API 29 | Await explicit authorization; no tests started | NOT_RUN |
+| API 35 and API 29 at this checkpoint | No tests had started at the API 36 checkpoint | NOT_RUN |
 
 The portrait orientation round-trip consistently shifts all image bounds down
 65 pixels while preserving their exact counts; post-transition captures use
@@ -164,3 +164,26 @@ filesystem assertions, hashes, pixel results, screenshots, and the diagnostic
 event excerpt are in `evidence/M5-api36-validation.md`,
 `evidence/M5-api36-scenario-results.json`, and
 `evidence/M5-api36-pixel-assertions.json`.
+
+## Milestone 5 — API 35 authorized slice
+
+| Case | Expected assertions | Status |
+| --- | --- | --- |
+| ARM64 API 35 environment and artifact provenance | Hardware-accelerated emulator; reused APKs embed the default-off runtime | PASS |
+| Exact customer, grant in place | Settings return, app-op `allow`, same live PID, no native crash | PASS |
+| Exact customer, denied return | Settings return, app-op `ignore`, same live PID, no native crash | PASS |
+| Marker, grant in place | App-op `allow`; create/delete `/sdcard/asd`; same process | PASS |
+| Marker, denied return | App-op `ignore`; error 13 `Permission denied`; no directory | PASS |
+| Marker, pregranted | App-op `allow` before launch; create/delete `/sdcard/asd` | PASS |
+| Retained/shared image rendering | Exact red/yellow, blue, green, and magenta pixels after transitions | PASS |
+| Rotation and Home/foreground | Same PID returns responsive; exact image counts retained | PASS |
+| Settings return and new image | Retained/shared counts remain; cyan image and black sample asserted | PASS |
+| Native crash scan | No fatal native or Java crash signatures in retained logs | PASS |
+| EGL replacement in API 35 default-off run | Logging suppressed; surface callbacks not treated as EGL replacement evidence | NOT_RUN |
+| API 35 diagnostic replacement control | Not repeated; accepted ordered API 30 and API 36 evidence reused | NOT_RUN |
+| API 29 | Await explicit authorization; no tests started | NOT_RUN |
+
+Exact screenshot counts and bounds, permission state, filesystem results,
+source-log hashes, and screenshots are in `evidence/M5-api35-validation.md`,
+`evidence/M5-api35-scenario-results.json`, and
+`evidence/M5-api35-pixel-assertions.json`.

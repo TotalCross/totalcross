@@ -245,6 +245,28 @@ that order. No fatal native crash signature appeared in the retained logs.
 The retained marker-denied summary has a false `denied` boolean because its
 classifier matched only `Operation not permitted`. The raw API 36 log contains
 `Permission denied`; the new M5 scenario evidence classifies this expected
-denial correctly. API 35 and API 29 remain unstarted. See
+denial correctly. API 35 and API 29 were unstarted at that API 36 checkpoint. See
 `evidence/M5-api36-validation.md`, machine-readable assertions, and the source
 log hashes there.
+
+## Milestone 5 API 35 functional validation
+
+The same default-off ARM64 Release runtime and compatible APKs passed focused
+API 35 testing on the hardware-accelerated `Codex_TC730_API35_ARM64` AVD.
+Exact customer grant-in-place and denied-return cases returned from Settings
+to their original live PIDs with app-op `allow` and `ignore`. The marker app
+created/deleted `/sdcard/asd` after grant and pregrant; denied-return kept
+permission `ignore`, logged `Error Code: 13 - Permission denied`, and did not
+create the directory. The raw log was classified with the corrected denial
+matcher.
+
+The graphics probe retained exact red/yellow, blue, green, and magenta pixel
+counts through portrait/landscape/portrait, Home/foreground, and Settings
+return. Its new cyan image appeared with an exact black interior sample.
+Application PIDs and focus were preserved, and the native/Java crash scan had
+no matches. The API 35 default-off run suppressed lifecycle logs, so it does
+not prove EGL destroy/create; callbacks are not treated as replacement proof.
+The existing ordered API 30 and API 36 diagnostic replacement evidence was
+reused, and no API 35 diagnostic replacement control was run. API 29 remains
+unstarted pending explicit authorization. See `evidence/M5-api35-validation.md`
+and its machine-readable pixel, scenario, screenshot, and log evidence.

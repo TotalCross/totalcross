@@ -1,0 +1,309 @@
+{
+  "assertion": "Retained red/yellow, blue, green, and magenta counts are identical in all portrait states. The new cyan region appears after interaction; its black interior sample is exact.",
+  "captures": {
+    "landscape": {
+      "contentBounds_xyxy": null,
+      "exactRgbCounts": {
+        "blue": 47628,
+        "cyan": 0,
+        "green": 47628,
+        "magenta": 15876,
+        "red": 95256,
+        "yellow": 31752
+      },
+      "file": "M5-api35-landscape.png",
+      "representativeSamples_xy_rgb": {},
+      "sha256": "8afe3d8d5e88193e71a7a83d80cfb17ebffc787b4dbd1893212e61b93d13467b",
+      "size": "1920x1080"
+    },
+    "portrait-after-home-return": {
+      "contentBounds_xyxy": {
+        "blue": [
+          735,
+          231,
+          986,
+          482
+        ],
+        "cyan": null,
+        "green": [
+          63,
+          609,
+          314,
+          860
+        ],
+        "magenta": [
+          126,
+          672,
+          251,
+          797
+        ],
+        "red": [
+          63,
+          231,
+          650,
+          482
+        ],
+        "yellow": [
+          126,
+          294,
+          587,
+          419
+        ]
+      },
+      "exactRgbCounts": {
+        "blue": 47628,
+        "cyan": 0,
+        "green": 47628,
+        "magenta": 15876,
+        "red": 95256,
+        "yellow": 31752
+      },
+      "file": "M5-api35-portrait-after-home-return.png",
+      "representativeSamples_xy_rgb": {
+        "blue": "750,250=0,0,255",
+        "green": "80,620=0,255,0",
+        "magenta": "170,700=255,0,255",
+        "red": "80,250=255,0,0",
+        "shared_red": "420,250=255,0,0",
+        "shared_yellow": "520,330=255,255,0",
+        "white": "820,330=255,255,255",
+        "yellow": "170,330=255,255,0"
+      },
+      "sha256": "32962b9ee4eea51604937e6baa9bf12c4c2fc9da67aef98eaeb0bcdf0c50057d",
+      "size": "1080x1920"
+    },
+    "portrait-after-rotation": {
+      "contentBounds_xyxy": {
+        "blue": [
+          735,
+          231,
+          986,
+          482
+        ],
+        "cyan": null,
+        "green": [
+          63,
+          609,
+          314,
+          860
+        ],
+        "magenta": [
+          126,
+          672,
+          251,
+          797
+        ],
+        "red": [
+          63,
+          231,
+          650,
+          482
+        ],
+        "yellow": [
+          126,
+          294,
+          587,
+          419
+        ]
+      },
+      "exactRgbCounts": {
+        "blue": 47628,
+        "cyan": 0,
+        "green": 47628,
+        "magenta": 15876,
+        "red": 95256,
+        "yellow": 31752
+      },
+      "file": "M5-api35-portrait-after-rotation.png",
+      "representativeSamples_xy_rgb": {
+        "blue": "750,250=0,0,255",
+        "green": "80,620=0,255,0",
+        "magenta": "170,700=255,0,255",
+        "red": "80,250=255,0,0",
+        "shared_red": "420,250=255,0,0",
+        "shared_yellow": "520,330=255,255,0",
+        "white": "820,330=255,255,255",
+        "yellow": "170,330=255,255,0"
+      },
+      "sha256": "c1260a22c84b0d0526388cf1e79d687b40cf734c46f4dc5b7ecbe58ef97f7c10",
+      "size": "1080x1920"
+    },
+    "portrait-after-settings-return": {
+      "contentBounds_xyxy": {
+        "blue": [
+          735,
+          231,
+          986,
+          482
+        ],
+        "cyan": null,
+        "green": [
+          63,
+          609,
+          314,
+          860
+        ],
+        "magenta": [
+          126,
+          672,
+          251,
+          797
+        ],
+        "red": [
+          63,
+          231,
+          650,
+          482
+        ],
+        "yellow": [
+          126,
+          294,
+          587,
+          419
+        ]
+      },
+      "exactRgbCounts": {
+        "blue": 47628,
+        "cyan": 0,
+        "green": 47628,
+        "magenta": 15876,
+        "red": 95256,
+        "yellow": 31752
+      },
+      "file": "M5-api35-portrait-after-settings-return.png",
+      "representativeSamples_xy_rgb": {
+        "blue": "750,250=0,0,255",
+        "green": "80,620=0,255,0",
+        "magenta": "170,700=255,0,255",
+        "red": "80,250=255,0,0",
+        "shared_red": "420,250=255,0,0",
+        "shared_yellow": "520,330=255,255,0",
+        "white": "820,330=255,255,255",
+        "yellow": "170,330=255,255,0"
+      },
+      "sha256": "32962b9ee4eea51604937e6baa9bf12c4c2fc9da67aef98eaeb0bcdf0c50057d",
+      "size": "1080x1920"
+    },
+    "portrait-before": {
+      "contentBounds_xyxy": {
+        "blue": [
+          735,
+          231,
+          986,
+          482
+        ],
+        "cyan": null,
+        "green": [
+          63,
+          609,
+          314,
+          860
+        ],
+        "magenta": [
+          126,
+          672,
+          251,
+          797
+        ],
+        "red": [
+          63,
+          231,
+          650,
+          482
+        ],
+        "yellow": [
+          126,
+          294,
+          587,
+          419
+        ]
+      },
+      "exactRgbCounts": {
+        "blue": 47628,
+        "cyan": 0,
+        "green": 47628,
+        "magenta": 15876,
+        "red": 95256,
+        "yellow": 31752
+      },
+      "file": "M5-api35-portrait-before.png",
+      "representativeSamples_xy_rgb": {
+        "blue": "750,250=0,0,255",
+        "green": "80,620=0,255,0",
+        "magenta": "170,700=255,0,255",
+        "red": "80,250=255,0,0",
+        "shared_red": "420,250=255,0,0",
+        "shared_yellow": "520,330=255,255,0",
+        "white": "820,330=255,255,255",
+        "yellow": "170,330=255,255,0"
+      },
+      "sha256": "7c0d1a885b5dce5939b96844d0bc0ca4f65554b3e3d52efc8dc049921006a849",
+      "size": "1080x1920"
+    },
+    "portrait-new-image": {
+      "contentBounds_xyxy": {
+        "blue": [
+          735,
+          231,
+          986,
+          482
+        ],
+        "cyan": [
+          399,
+          609,
+          650,
+          860
+        ],
+        "green": [
+          63,
+          609,
+          314,
+          860
+        ],
+        "magenta": [
+          126,
+          672,
+          251,
+          797
+        ],
+        "red": [
+          63,
+          231,
+          650,
+          482
+        ],
+        "yellow": [
+          126,
+          294,
+          587,
+          419
+        ]
+      },
+      "exactRgbCounts": {
+        "blue": 47628,
+        "cyan": 47628,
+        "green": 47628,
+        "magenta": 15876,
+        "red": 95256,
+        "yellow": 31752
+      },
+      "file": "M5-api35-portrait-new-image.png",
+      "representativeSamples_xy_rgb": {
+        "blue": "750,250=0,0,255",
+        "green": "80,620=0,255,0",
+        "magenta": "170,700=255,0,255",
+        "new_black": "520,740=0,0,0",
+        "new_cyan": "520,800=0,255,255",
+        "red": "80,250=255,0,0",
+        "shared_red": "420,250=255,0,0",
+        "shared_yellow": "520,330=255,255,0",
+        "white": "820,330=255,255,255",
+        "yellow": "170,330=255,255,0"
+      },
+      "sha256": "914ca37d4145707eb20a046b00647d973cf487450674bc4a7be58722682414c5",
+      "size": "1080x1920"
+    }
+  },
+  "tool": "PNG decoded with FFmpeg to RGB24; exact RGB counter and bounding-box checker; zero tolerance",
+  "totalPixelsPerCapture": 2073600
+}

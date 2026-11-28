@@ -7,14 +7,15 @@ SPDX-License-Identifier: LGPL-2.1-only
 
 ## Current milestone
 
-Milestone 4 is accepted and closed. The authorized Milestone 5 API 36
-functional slice is complete on the existing ARM64 hardware-accelerated AVD.
-Default-off customer and marker permission cases passed; retained/shared and
-new-image rendering passed exact pixel assertions through orientation,
-background/foreground, and Settings-return transitions. A separate
-diagnostic-enabled natural Settings return recorded actual EGL replacement.
-API 35 and API 29 have not started. Stop here pending explicit authorization
-before the next API validation.
+Milestone 4 is accepted and closed. The authorized Milestone 5 API 36 and API
+35 functional slices are complete on hardware-accelerated ARM64 AVDs. Customer
+and marker permission flows passed; marker filesystem results matched actual
+permission state. Retained/shared and newly created images passed exact pixel
+assertions through rotation, background/foreground, and Settings return. A
+separate API 36 diagnostic Settings-return control recorded actual EGL
+replacement. API 35 default-off replacement itself was not logged and was not
+inferred from callbacks. API 29 has not started. Stop pending explicit
+authorization before that API validation.
 
 ## Completed sub-milestones
 
@@ -137,18 +138,17 @@ None.
 
 ## M5 progress
 
-API 36 functional validation passed using the retained default-off ARM64
-Release runtime and compatible APKs. Exact customer grant-in-place and
-denied-return cases returned to the same live process with the expected
-app-op state. Marker grant and pregranted cases created/deleted the expected
-directory; denied-return recorded error 13 and no directory. The graphics
+API 36 and API 35 functional validation passed using the retained default-off
+ARM64 Release runtime and compatible APKs. On API 35, exact customer
+grant-in-place and denied-return returned to the same live process with
+app-op `allow` and `ignore`. Marker grant and pregranted cases created/deleted
+`/sdcard/asd`; denied-return recorded error 13 and no directory. The graphics
 probe retained exact image pixel counts across rotation, Home/foreground, and
-Settings return, then rendered its new cyan image. See
-evidence/M5-api36-validation.md and the linked machine-readable results.
-Default-off EGL replacement itself was not logged; a separate equivalent
-diagnostic Settings-return control recorded ordered EGL teardown and
-replacement initialization. Do not proceed to API 35 or API 29 without
-explicit authorization.
+Settings return, then rendered its new cyan image. The API 35 default-off run
+did not log EGL destroy/create; the diagnostic control was not repeated
+because ordered API 30 and API 36 replacement evidence is retained. See
+`evidence/M5-api35-validation.md` and `evidence/M5-api36-validation.md`.
+Do not proceed to API 29 without explicit authorization.
 
 ## Test environment
 
@@ -190,8 +190,8 @@ independent findings and were not fixed.
 
 ## Exact next concrete action
 
-Pause after the API 36 slice. Wait for explicit authorization before starting
-another Android API validation.
+Pause after the API 35 slice. Wait for explicit authorization before starting
+API 29 validation.
 
 ## Milestone 4 checkpoint update
 
@@ -219,5 +219,5 @@ cutoff. Milestone 5 had not begun when this M4 closeout was recorded.
 
 Resume in the isolated worktree
 /Users/flsobral/.codex/worktrees/fix-android-skia-egl-surface-lifecycle.
-Read this file first. The API 36 slice is complete; wait for explicit
-authorization before starting the next API validation.
+Read this file first. API 35 validation is complete; wait for explicit
+authorization before starting API 29.

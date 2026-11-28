@@ -67,9 +67,15 @@ FINAL-REPORT.md is completed only at final consolidation.
   slice on the existing hardware-accelerated ARM64 AVD. Customer and marker
   permission flows passed; exact retained/shared/new-image pixels remained
   present through rotation, background/foreground, and Settings return. See
-  evidence/M5-api36-validation.md. Stop before API 35 pending authorization.
-- [ ] Continue the remaining API matrix only after explicit authorization;
-  API 35 and API 29 have not started.
+  evidence/M5-api36-validation.md. API 35 awaited authorization at that
+  checkpoint; it is now recorded in the following progress item.
+- [x] (2026-11-28) Complete the authorized API 35 functional slice using the
+  reused default-off ARM64 Release artifacts. Exact customer and marker
+  permission flows passed; the graphics probe preserved exact pixels through
+  rotation, Home/foreground, Settings return, and new-image creation. API 35
+  default-off EGL replacement was not established; no diagnostic replacement
+  control was repeated. See evidence/M5-api35-validation.md. Stop before API 29.
+- [ ] Continue to API 29 only after explicit authorization.
 - [ ] Milestone 6: reconcile evidence, finish FINAL-REPORT.md, and verify the
   remote branch.
 
@@ -205,13 +211,15 @@ authorized M5 API 36 slice also passes: exact and marker grant/denied flows
 returned to live processes, marker filesystem outcomes matched permission
 state, and retained/shared image pixel counts remained exact across rotation
 and background/foreground transitions. A new image rendered. A separate
-diagnostic Settings-return run recorded ordered valid Skia cleanup, EGL
-destruction/recreation, and replacement Skia initialization. The default-off
-graphics run itself did not log EGL replacement. API 35 and API 29 remain
-unstarted; stop pending authorization.
+diagnostic Settings-return run on API 36 recorded ordered valid Skia cleanup,
+EGL destruction/recreation, and replacement Skia initialization. The
+default-off API 36 and API 35 graphics runs did not log EGL replacement. API
+35 functional cases now pass without an API-specific diagnostic control; the
+existing API 30/API 36 ordered evidence was reused. API 29 remains unstarted;
+stop pending authorization.
 
 ## Revision Note
 
-Updated after the M5 API 36 slice: customer and marker scenarios and
-default-off screenshot assertions are indexed; API 35/API 29 remain pending.
-The final PR still needs affected non-Android compilation.
+Updated after the M5 API 35 slice: API 35 customer and marker cases and
+default-off screenshot assertions are indexed. API 29 remains pending. The
+final PR still needs affected non-Android compilation.

@@ -1,0 +1,146 @@
+{
+  "api": 35,
+  "artifacts": {
+    "compatibleSdkJarSha256": "79c0f047497e1da65f5b49466f58eb9a04dc876b1bfd571e07cdc5438659a7d7",
+    "defaultOffRuntimeSha256": "c86831b58e4beb0415468d354473cd0f7fc98c09ceb3549abd6d9b89b4316610",
+    "disposableTCUIOverlaySha256": "e08519d84906a80e93e1b9e549c992c47fb20ae7ca8e74f78d4f66a18c0dc7fb",
+    "exactCustomerApkSha256": "842af2c7d984074d09806139252629b626c888e4ccefe570d01f7b704d958af5",
+    "graphicsProbeApkSha256": "abb88ebc7790789d0d38cf63ac07834ba947ca660fd9d8b912c9e2b1979c1232",
+    "markerApkSha256": "9252d1738d7e036884f6216138f029f266f9fc4b0495b221e5c568fd01609779"
+  },
+  "date": "2026-11-28",
+  "eglReplacement": {
+    "api35DefaultOffStatus": "NOT_RUN",
+    "reason": "Default-off logging was suppressed; surface recreation callbacks are not EGL replacement proof. Existing API 30 and API 36 diagnostic replacement evidence was reused; no API 35 diagnostic replacement control was repeated."
+  },
+  "environment": {
+    "abi": "arm64-v8a",
+    "avd": "Codex_TC730_API35_ARM64",
+    "densityDpi": 420,
+    "fingerprint": "google/sdk_gphone64_arm64/emu64a:15/AE3A.240806.043/12960925:userdebug/dev-keys",
+    "hardwareAccelerated": true,
+    "physicalSize": "1080x1920",
+    "renderer": "Google (Apple), Android Emulator OpenGL ES Translator (Apple M1 Pro), GLES 3.0",
+    "serial": "emulator-5562"
+  },
+  "graphicsProbe": {
+    "allInjectionPropertiesZero": true,
+    "backgroundForeground": "Home then same task returned to foreground; PID remained 4353",
+    "fatalNative": false,
+    "focusRestored": true,
+    "logger": "SUPPRESS",
+    "newImageMarker": "TC_SKIA_PROBE NEW_IMAGE_CREATED",
+    "pid": 4353,
+    "readyMarker": "TC_SKIA_PROBE READY shared=2 retained=1 content=red-yellow-blue-green",
+    "rotation": [
+      "portrait",
+      "landscape",
+      "portrait"
+    ],
+    "settingsReturn": "Settings Activity focused, then same probe PID 4353 returned to foreground",
+    "status": "PASS"
+  },
+  "nativeCrashScan": {
+    "matches": [],
+    "patterns": [
+      "Fatal signal",
+      "SIGSEGV",
+      "SIGABRT",
+      "FATAL EXCEPTION",
+      "Abort message"
+    ],
+    "status": "PASS"
+  },
+  "permissionCases": [
+    {
+      "case": "exact-customer-grant-in-place",
+      "fatalNative": false,
+      "filesystemAssertion": "Exact customer APK emits no operation markers; marker app covers filesystem results.",
+      "permissionAfter": "allow",
+      "permissionBefore": "ignore",
+      "pidAfter": 3646,
+      "pidBefore": 3646,
+      "returnedToApp": true,
+      "sameProcess": true,
+      "settingsOpened": true,
+      "status": "PASS"
+    },
+    {
+      "case": "exact-customer-denied-return",
+      "fatalNative": false,
+      "permissionAfter": "ignore",
+      "permissionBefore": "ignore",
+      "pidAfter": 3763,
+      "pidBefore": 3763,
+      "returnedToApp": true,
+      "sameProcess": true,
+      "settingsOpened": true,
+      "status": "PASS"
+    },
+    {
+      "case": "marker-grant-in-place",
+      "created": true,
+      "deleted": true,
+      "directoryAfter": "absent",
+      "fatalNative": false,
+      "permissionAfter": "allow",
+      "permissionBefore": "ignore",
+      "pidAfter": 3936,
+      "pidBefore": 3936,
+      "returnedToApp": true,
+      "sameProcess": true,
+      "settingsOpened": true,
+      "status": "PASS"
+    },
+    {
+      "case": "marker-denied-return",
+      "created": false,
+      "deleted": false,
+      "denialText": "Error Code: 13 - Permission denied",
+      "directoryAfter": "absent",
+      "expectedDenial": true,
+      "fatalNative": false,
+      "permissionAfter": "ignore",
+      "permissionBefore": "ignore",
+      "pidAfter": 4101,
+      "pidBefore": 4101,
+      "returnedToApp": true,
+      "sameProcess": true,
+      "settingsOpened": true,
+      "status": "PASS"
+    },
+    {
+      "case": "marker-pregranted",
+      "created": true,
+      "deleted": true,
+      "directoryAfter": "absent",
+      "fatalNative": false,
+      "permissionAfter": "allow",
+      "permissionBefore": "allow",
+      "pid": 4190,
+      "settingsOpened": false,
+      "status": "PASS"
+    }
+  ],
+  "properties": {
+    "failEglInit": "0",
+    "failSkiaSurfaceInit": "0",
+    "forceEglReplacement": "0",
+    "log.tag.TC_EGL_LIFECYCLE": "SUPPRESS",
+    "loseEglContext": "0",
+    "renderSkiaProbe": "0",
+    "repeatSkiaCleanup": "0"
+  },
+  "sourceLogSha256": {
+    "exact-denied-logcat.txt": "653d6e1d9aee6660fc90b259ad8df8218d054c263e4065304d3961c9d963f1ef",
+    "exact-grant-logcat.txt": "5d56857cbfe333090bcf27cbb189f777a37571ff093f9cd131087f474997588a",
+    "graphics-after-home-return-logcat.txt": "d3568c8536449b3821a3aca512aad9530ea764b5b33c117eed4051c34ea38a48",
+    "graphics-after-rotation-logcat.txt": "f540063a34e5c921086db04b1a854c5c7e2b990f7f3022089213dfac357fe8ff",
+    "graphics-after-settings-return-logcat.txt": "5c4cd2e355ac2f7f4ff9a6c7abfe6a0d432cbe5d50cb2bcd83365b3206617f20",
+    "graphics-final-logcat.txt": "47ac7172d69a5a2ed2231d065c2f96981084a91d31182419213c49df289fa40d",
+    "graphics-initial-logcat.txt": "7a8989261f7a9192c629ecbe8ed85e587f6003175b3fcff7d0c339ae5d98f772",
+    "marker-denied-logcat.txt": "168995e64758ea2696aee09fbef2ba1a6b7b722e5247476f59a131d3413153c4",
+    "marker-grant-logcat.txt": "f185090109fca0fe2c732241cf2e6c6b805167312476646888a4b509d4ca30ea",
+    "marker-pregranted-logcat.txt": "cff67f3644254b8cac36fb6bbdae06a18adfa504fca1f6becc1b3ca88df8735d"
+  }
+}
