@@ -1,0 +1,25 @@
+API 29 focused permission and filesystem excerpts.
+Package Manager permission states and hashes are in M5-api29-scenario-results.json.
+Full source logs remain outside Git under /tmp/codex-android-skia-egl-m5-api29/.
+
+[Exact customer, startup storage denial]
+11-28 19:41:51.905  3544  3544 V GrantPermissionsActivity: Permission grant result requestId=-4522927237310170775 callingUid=10151 callingPackage=totalcross.appzmtw permission=android.permission.READ_EXTERNAL_STORAGE isImplicit=false result=6
+11-28 19:41:51.905  3544  3544 V GrantPermissionsActivity: Permission grant result requestId=-4522927237310170775 callingUid=10151 callingPackage=totalcross.appzmtw permission=android.permission.WRITE_EXTERNAL_STORAGE isImplicit=false result=6
+
+[Marker, grant in place]
+11-28 19:46:58.053  4680  4707 I TotalCross: TC_CLIENT_MAIN BEGIN /sdcard/asd
+11-28 19:47:17.493  3544  3544 V GrantPermissionsActivity: Permission grant result requestId=2468768701692067511 callingUid=10152 callingPackage=totalcross.appzmtw permission=android.permission.READ_EXTERNAL_STORAGE isImplicit=false result=4
+11-28 19:47:17.493  3544  3544 V GrantPermissionsActivity: Permission grant result requestId=2468768701692067511 callingUid=10152 callingPackage=totalcross.appzmtw permission=android.permission.WRITE_EXTERNAL_STORAGE isImplicit=false result=4
+11-28 19:47:17.517  4680  4707 I TotalCross: TC_CLIENT_MAIN CREATED /sdcard/asd
+11-28 19:47:17.527  4680  4707 I TotalCross: TC_CLIENT_MAIN DELETED /sdcard/asd
+
+[Marker, denied operation]
+11-28 19:47:59.223  4945  4971 I TotalCross: TC_CLIENT_MAIN BEGIN /sdcard/asd
+11-28 19:48:14.807  3544  3544 V GrantPermissionsActivity: Permission grant result requestId=4637744518987815852 callingUid=10153 callingPackage=totalcross.appzmtw permission=android.permission.READ_EXTERNAL_STORAGE isImplicit=false result=6
+11-28 19:48:14.807  3544  3544 V GrantPermissionsActivity: Permission grant result requestId=4637744518987815852 callingUid=10153 callingPackage=totalcross.appzmtw permission=android.permission.WRITE_EXTERNAL_STORAGE isImplicit=false result=6
+11-28 19:48:14.840  4945  4971 I TotalCross: TC_CLIENT_MAIN FAIL totalcross.io.IOException: Error Code: 13 - Permission denied
+
+[Marker, pregranted WRITE control]
+11-28 19:49:44.154  5335  5360 I TotalCross: TC_CLIENT_MAIN BEGIN /sdcard/asd
+11-28 19:49:44.203  5335  5360 I TotalCross: TC_CLIENT_MAIN CREATED /sdcard/asd
+11-28 19:49:44.212  5335  5360 I TotalCross: TC_CLIENT_MAIN DELETED /sdcard/asd

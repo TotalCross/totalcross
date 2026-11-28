@@ -1,0 +1,218 @@
+{
+  "api": 29,
+  "decoder": "FFmpeg RGB24; exact RGB match, zero tolerance",
+  "screenshots": {
+    "M5-api29-graphics-portrait-before.png": {
+      "sha256": "5fe2cc2207a1ea2f78a6d0bd3149a19ac563d5b91b742e50e1774dc0ece18d73",
+      "size": [
+        1080,
+        1920
+      ]
+    },
+    "M5-api29-graphics-landscape.png": {
+      "sha256": "d27a6342e4fc4f499ff3b0bdd72a00c22532752b70d572a0f6b26ad6b87c2ce3",
+      "size": [
+        1920,
+        1080
+      ]
+    },
+    "M5-api29-graphics-portrait-after-rotation.png": {
+      "sha256": "dedc25c9a02412275e1b74e3681a4c6d406d2ad33f6a136d1af5731f3b909d9b",
+      "size": [
+        1080,
+        1920
+      ]
+    },
+    "M5-api29-graphics-after-home.png": {
+      "sha256": "dedc25c9a02412275e1b74e3681a4c6d406d2ad33f6a136d1af5731f3b909d9b",
+      "size": [
+        1080,
+        1920
+      ]
+    },
+    "M5-api29-graphics-new-image.png": {
+      "sha256": "1046212c69a4530733eac927a0abaf30da1ebb593e6ad766957276c88501bb3a",
+      "size": [
+        1080,
+        1920
+      ]
+    }
+  },
+  "expectedPortraitCounts": {
+    "red": 95256,
+    "yellow": 31752,
+    "blue": 47628,
+    "green": 47628,
+    "magenta": 15876,
+    "cyan": 0
+  },
+  "newImageCounts": {
+    "red": 95256,
+    "yellow": 31752,
+    "blue": 47628,
+    "green": 47628,
+    "magenta": 15876,
+    "cyan": 47628
+  },
+  "portraitRepresentativeSamples": {
+    "red_outer": {
+      "xy": [
+        80,
+        250
+      ],
+      "rgb": [
+        255,
+        0,
+        0
+      ]
+    },
+    "yellow_inner": {
+      "xy": [
+        170,
+        330
+      ],
+      "rgb": [
+        255,
+        255,
+        0
+      ]
+    },
+    "shared_red": {
+      "xy": [
+        420,
+        250
+      ],
+      "rgb": [
+        255,
+        0,
+        0
+      ]
+    },
+    "shared_yellow": {
+      "xy": [
+        520,
+        330
+      ],
+      "rgb": [
+        255,
+        255,
+        0
+      ]
+    },
+    "blue_outer": {
+      "xy": [
+        750,
+        250
+      ],
+      "rgb": [
+        0,
+        0,
+        255
+      ]
+    },
+    "blue_inner": {
+      "xy": [
+        820,
+        330
+      ],
+      "rgb": [
+        255,
+        255,
+        255
+      ]
+    },
+    "green_outer": {
+      "xy": [
+        80,
+        620
+      ],
+      "rgb": [
+        0,
+        255,
+        0
+      ]
+    },
+    "magenta_inner": {
+      "xy": [
+        170,
+        700
+      ],
+      "rgb": [
+        255,
+        0,
+        255
+      ]
+    }
+  },
+  "bounds": {
+    "redCombined": [
+      63,
+      231,
+      650,
+      482
+    ],
+    "yellowCombined": [
+      126,
+      294,
+      587,
+      419
+    ],
+    "blue": [
+      735,
+      231,
+      986,
+      482
+    ],
+    "green": [
+      63,
+      609,
+      314,
+      860
+    ],
+    "magenta": [
+      126,
+      672,
+      251,
+      797
+    ],
+    "newCyan": [
+      399,
+      609,
+      650,
+      860
+    ]
+  },
+  "newImageSamples": {
+    "cyan": {
+      "xy": [
+        520,
+        800
+      ],
+      "rgb": [
+        0,
+        255,
+        255
+      ]
+    },
+    "blackInterior": {
+      "xy": [
+        520,
+        740
+      ],
+      "rgb": [
+        0,
+        0,
+        0
+      ]
+    }
+  },
+  "assertions": {
+    "initialRetainedAndSharedColors": "PASS",
+    "portraitAfterRotationRetainedAndSharedColors": "PASS",
+    "portraitAfterHomeForegroundRetainedAndSharedColors": "PASS",
+    "landscapeRetainedAndSharedColorCounts": "PASS",
+    "newImageCyanAndBlackInterior": "PASS",
+    "layoutDiscrepancy": "NONE"
+  },
+  "eglReplacement": "NOT_RUN: rendered output after orientation and foreground transitions is not proof of EGL context replacement."
+}
