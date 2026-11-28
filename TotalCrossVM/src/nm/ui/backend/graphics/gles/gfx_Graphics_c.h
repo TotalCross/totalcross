@@ -15,6 +15,9 @@
  #include <GLES2/gl2.h>
  #include <GLES2/gl2ext.h>
  #include <EGL/egl.h>
+#if defined(TC_ANDROID_EGL_LIFECYCLE_TESTS)
+ #include <sys/system_properties.h>
+#endif
 #else
  #define TC_GLES_ANDROID 0
  #include <OpenGLES/ES2/gl.h>
@@ -78,6 +81,30 @@ static ScreenSurfaceEx androidGetScreenExtension(ScreenSurface screenSurface)
    return extension;
 }
 
+#if defined(TC_ANDROID_EGL_LIFECYCLE_TESTS)
+static bool androidEglLifecycleTestProperty(const char *name)
+{
+   char value[PROP_VALUE_MAX];
+   return __system_property_get(name, value) > 0 && strcmp(value, "1") == 0;
+}
+
+static void androidEglLifecycleTestLoseOldContext(ScreenSurfaceEx extension)
+{
+   if (extension == null || extension->display == EGL_NO_DISPLAY
+         || extension->context == EGL_NO_CONTEXT
+         || !androidEglLifecycleTestProperty("debug.tcvm.loseEglContext"))
+      return;
+   if (!eglMakeCurrent(extension->display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT)
+         || !eglDestroyContext(extension->display, extension->context))
+   {
+      debug("test EGL context loss injection failed: %d", eglGetError());
+      return;
+   }
+   extension->context = EGL_NO_CONTEXT;
+}
+#else
+#define androidEglLifecycleTestLoseOldContext(extension) ((void)0)
+#endif
 static void androidDestroyEGL(ScreenSurfaceEx extension)
 {
    if (extension == null)
@@ -168,6 +195,15 @@ static void androidPrepareSkiaForEglTeardown(ScreenSurfaceEx extension)
    {
       abandonSkiaScreenBeforeEglTeardown();
    }
+#if defined(TC_ANDROID_EGL_LIFECYCLE_TESTS)
+   if (androidEglLifecycleTestProperty("debug.tcvm.repeatSkiaCleanup"))
+   {
+      if (androidSkiaEglContextReadyForCleanup(&operations))
+         releaseSkiaScreenBeforeEglTeardown();
+      else
+         abandonSkiaScreenBeforeEglTeardown();
+   }
+#endif
 }
 
 static void androidReleaseNativeWindow(ScreenSurfaceEx extension)
@@ -205,10 +241,15 @@ static bool androidApplySurfaceChange(JNIEnv *env, jobject javaSurface,
       return false;
 
    nativeSurfaceChanged = extension->window != newWindow;
+#if defined(TC_ANDROID_EGL_LIFECYCLE_TESTS)
+   if (androidEglLifecycleTestProperty("debug.tcvm.forceEglReplacement"))
+      nativeSurfaceChanged = true;
+#endif
    hadGraphics = extension->graphicsInitialized;
 
    if (nativeSurfaceChanged)
    {
+      androidEglLifecycleTestLoseOldContext(extension);
       androidPrepareSkiaForEglTeardown(extension);
       if (hadGraphics)
          androidDestroyEGL(extension);
@@ -358,6 +399,10 @@ int32 initGLES(ScreenSurface screenSurface)
       debug("window is null");
       return false;
    }
+#if defined(TC_ANDROID_EGL_LIFECYCLE_TESTS)
+   if (androidEglLifecycleTestProperty("debug.tcvm.failEglInit"))
+      return false;
+#endif
    if ((display = eglGetDisplay(EGL_DEFAULT_DISPLAY)) == EGL_NO_DISPLAY)
    {
       debug("eglGetDisplay() returned error %d", eglGetError());
