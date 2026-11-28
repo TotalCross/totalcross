@@ -75,7 +75,13 @@ FINAL-REPORT.md is completed only at final consolidation.
   rotation, Home/foreground, Settings return, and new-image creation. API 35
   default-off EGL replacement was not established; no diagnostic replacement
   control was repeated. See evidence/M5-api35-validation.md. Stop before API 29.
-- [ ] Continue to API 29 only after explicit authorization.
+- [x] (2026-11-28) Complete the authorized API 29 compatibility slice using
+  the reused default-off artifacts. Exact customer and marker legacy-storage
+  cases passed; retained/shared/new-image rendering passed exact pixels through
+  rotation and Home/foreground. Default-off EGL replacement was not inferred
+  from rendered pixels. See evidence/M5-api29-validation.md.
+- [x] (2026-11-28) Consolidate API 29/30/35/36 functional outcomes and
+  diagnostic replacement evidence in evidence/M5-summary.md. Pause before M6.
 - [ ] Milestone 6: reconcile evidence, finish FINAL-REPORT.md, and verify the
   remote branch.
 

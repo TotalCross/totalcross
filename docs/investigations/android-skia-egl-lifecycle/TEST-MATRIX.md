@@ -187,3 +187,29 @@ Exact screenshot counts and bounds, permission state, filesystem results,
 source-log hashes, and screenshots are in `evidence/M5-api35-validation.md`,
 `evidence/M5-api35-scenario-results.json`, and
 `evidence/M5-api35-pixel-assertions.json`.
+
+## Milestone 5 — API 29 authorized compatibility slice
+
+| Case | Expected assertions | Status |
+| --- | --- | --- |
+| Reused API 29 ARM64 artifacts and emulator | Corrected default-off runtime hash, compatible APKs, hardware GLES renderer, hooks off | PASS |
+| Exact customer, initial storage denial | Prompt shown; actual READ/WRITE denied; responsive same process; no native crash | PASS |
+| Exact customer, denied Settings return | Returns to same PID; READ/WRITE remain denied | PASS |
+| Exact customer, grant through Settings and return | Returns to same PID; READ/WRITE granted | PASS |
+| Exact customer, pregranted startup | READ/WRITE already granted; no prompt; app focused | PASS |
+| Marker, grant in place | Permission prompt allowed; create/delete /sdcard/asd; path absent | PASS |
+| Marker, denied return | Settings returns to same PID; error 13; no create/delete; path absent | PASS |
+| Marker, pregranted WRITE-only | WRITE allowed, READ denied before launch; create/delete succeeds | PASS |
+| Independent READ and WRITE grants | READ-only and WRITE-only Package Manager states observed | PASS |
+| Retained/shared graphics through portrait-landscape-portrait and Home/foreground | Exact image color counts and samples remain | PASS |
+| New image after recreation | Cyan count and black interior exact; earlier image colors retained | PASS |
+| Native crash scan | No fatal native or Java crash markers in focused logs | PASS |
+| Default-off EGL replacement event assertion | No TotalCross EGL destroy/create pair recorded; rendering is not replacement proof | NOT_RUN |
+| MANAGE_EXTERNAL_STORAGE flow | Not part of the API 29 legacy storage case | NOT_RUN |
+
+API 29 artifact identities, actual permission states, source log hashes, and
+scenario outcomes are in evidence/M5-api29-scenario-results.json. Exact
+RGB24 counts, bounds, samples, and screenshot hashes are in
+evidence/M5-api29-pixel-assertions.json. The report is
+evidence/M5-api29-validation.md. All screenshot assertions used exact RGB
+equality with zero tolerance.

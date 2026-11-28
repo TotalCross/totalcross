@@ -86,3 +86,19 @@ exact pixel counts, samples, image bounds, and screenshot hashes are in
 `M5-api35-permission-excerpts.log`. Full logcats remain outside Git under
 `/tmp/codex-android-skia-egl-m5-api35/`. Default-off API 35 EGL replacement
 was not established; no diagnostic replacement control was repeated.
+
+M5 API 29 completion and the cross-API closeout are recorded in
+M5-api29-validation.md and M5-summary.md. API 29 permission cases, device and
+artifact provenance, hook states, and source-log hashes are in
+M5-api29-scenario-results.json; exact RGB counts, samples, bounds, and screenshot
+hashes are in M5-api29-pixel-assertions.json. The seven committed screenshots
+are M5-api29-storage-prompt.png,
+M5-api29-storage-permission-denied.png, and M5-api29-graphics-*.png.
+Compact permission result lines are in M5-api29-permission-excerpts.log. Full
+logcats remain outside Git in /tmp/codex-android-skia-egl-m5-api29/.
+
+M5-summary.md consolidates corrected default-off functional results and the
+separate EGL replacement evidence for APIs 29, 30, 35, and 36. It distinguishes
+the historical 7.3.0 crashes, current corrected-runtime outcomes, rendering
+assertions, direct diagnostic replacement evidence, and default-off replacement
+events that were not recorded.

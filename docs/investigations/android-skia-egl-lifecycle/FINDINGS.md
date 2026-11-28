@@ -270,3 +270,35 @@ The existing ordered API 30 and API 36 diagnostic replacement evidence was
 reused, and no API 35 diagnostic replacement control was run. API 29 remains
 unstarted pending explicit authorization. See `evidence/M5-api35-validation.md`
 and its machine-readable pixel, scenario, screenshot, and log evidence.
+
+## Milestone 5 corrected-runtime validation
+
+The existing default-off ARM64 Release runtime and compatible artifacts were
+validated on local hardware-accelerated ARM64 emulators running API 29, 30,
+35, and 36. The focused customer grant, denied-return, and pregranted cases
+passed on APIs 30, 35, and 36. API 29 passed its legacy storage permission
+cases without using MANAGE_EXTERNAL_STORAGE. The marker app's create/delete
+results matched actual WRITE permission; denial returned error 13 and left no
+/sdcard/asd path. The API 29 exact customer APK does not emit filesystem
+markers, so the marker app is the direct file-operation assertion.
+
+Default-off graphics rendering passed on all four APIs with exact pixels for
+retained/shared images through rotation and foreground transitions, and exact
+new-image pixels. On API 29, the portrait/landscape/portrait and Home/foreground
+captures preserved the exact red, yellow, blue, green, and magenta counts; the
+new cyan image and black interior sample also matched. This proves rendering
+after those natural transitions, not that EGL context replacement occurred.
+
+EGL replacement under default-off logging is not established on APIs 29, 30,
+35, or 36. The accepted diagnostic API 30 replacement cycles and API 36 natural
+Settings-return event sequence provide separate lifecycle-order evidence.
+API 29 and API 35 diagnostic replacement controls were not repeated. No
+focused corrected-runtime log contained a fatal native or Java crash signature.
+The API 29 details are in evidence/M5-api29-validation.md, its scenario and
+pixel JSON, and the compact permission excerpts.
+
+The official historical 7.3.0 crash remains supported on API 30/35/36, while
+API 29 remains a compatibility control. No M5 result changes the independent
+missing TCUI image resources or full-harness ADB Back timeout; neither was
+investigated or fixed. The shared non-Android initSkia return-contract path
+still needs relevant compilation coverage in final PR review.

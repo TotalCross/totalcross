@@ -7,15 +7,15 @@ SPDX-License-Identifier: LGPL-2.1-only
 
 ## Current milestone
 
-Milestone 4 is accepted and closed. The authorized Milestone 5 API 36 and API
-35 functional slices are complete on hardware-accelerated ARM64 AVDs. Customer
-and marker permission flows passed; marker filesystem results matched actual
-permission state. Retained/shared and newly created images passed exact pixel
-assertions through rotation, background/foreground, and Settings return. A
-separate API 36 diagnostic Settings-return control recorded actual EGL
-replacement. API 35 default-off replacement itself was not logged and was not
-inferred from callbacks. API 29 has not started. Stop pending explicit
-authorization before that API validation.
+Milestone 4 is accepted and closed. Milestone 5 API 29, 30, 35, and 36
+functional validation is complete using the corrected default-off ARM64
+Release runtime. Customer permission states and marker filesystem results
+matched; graphics probes passed exact image-pixel assertions through the
+recorded transitions. Accepted diagnostic evidence separately establishes
+ordered EGL replacement on API 30 and a natural Settings-return replacement
+on API 36. The default-off EGL replacement event assertion remains NOT_RUN
+where lifecycle logging was suppressed. See evidence/M5-summary.md. Pause
+before M6 and wait for explicit approval.
 
 ## Completed sub-milestones
 
@@ -138,17 +138,15 @@ None.
 
 ## M5 progress
 
-API 36 and API 35 functional validation passed using the retained default-off
-ARM64 Release runtime and compatible APKs. On API 35, exact customer
-grant-in-place and denied-return returned to the same live process with
-app-op `allow` and `ignore`. Marker grant and pregranted cases created/deleted
-`/sdcard/asd`; denied-return recorded error 13 and no directory. The graphics
-probe retained exact image pixel counts across rotation, Home/foreground, and
-Settings return, then rendered its new cyan image. The API 35 default-off run
-did not log EGL destroy/create; the diagnostic control was not repeated
-because ordered API 30 and API 36 replacement evidence is retained. See
-`evidence/M5-api35-validation.md` and `evidence/M5-api36-validation.md`.
-Do not proceed to API 29 without explicit authorization.
+Milestone 5 is complete. API 29 legacy-storage scenarios and exact rendering
+assertions passed on the reused default-off runtime; API 30, 35, and 36 results
+are recorded in their previously completed reports. Rendering and EGL
+replacement evidence remain separate: default-off lifecycle events do not
+establish replacement on API 29/30/35/36; accepted diagnostic ordering is
+retained for API 30 and API 36. The API 29 report, scenario/pixel assertions,
+and consolidated cross-API summary are in evidence/M5-api29-validation.md,
+evidence/M5-api29-scenario-results.json, evidence/M5-api29-pixel-assertions.json,
+and evidence/M5-summary.md. Do not begin M6 without explicit authorization.
 
 ## Test environment
 
@@ -181,17 +179,18 @@ ordered evidence are committed separately.
 ## Remaining technical question
 
 No unresolved M4 cleanup policy question remains for the exercised Android
-paths. API 29/30/35/36 matrix validation remains for a later authorized
-milestone. The default-off orientation transition changed surface generations
-and rendered all expected pixels, but its trace did not show EGL destroy/create
-events; that replacement claim remains unestablished for this configuration.
-M1's missing TCUI resources and M2's all-phase ADB Back timeout remain
-independent findings and were not fixed.
+paths. The authorized API 29/30/35/36 functional matrix is complete; the
+default-off orientation transitions rendered the expected pixels, but those
+runs did not establish EGL destroy/create. The separate diagnostic API 30 and
+API 36 sequences remain the direct replacement evidence. M1's missing TCUI
+resources and M2's all-phase ADB Back timeout remain independent findings and
+were not fixed. M6 and non-Android compile review remain pending authorization
+and final PR review, respectively.
 
 ## Exact next concrete action
 
-Pause after the API 35 slice. Wait for explicit authorization before starting
-API 29 validation.
+Milestone 5 is complete. Preserve this checkpoint and wait for explicit
+authorization before beginning Milestone 6.
 
 ## Milestone 4 checkpoint update
 
@@ -219,5 +218,5 @@ cutoff. Milestone 5 had not begun when this M4 closeout was recorded.
 
 Resume in the isolated worktree
 /Users/flsobral/.codex/worktrees/fix-android-skia-egl-surface-lifecycle.
-Read this file first. API 35 validation is complete; wait for explicit
-authorization before starting API 29.
+Read this file first. Milestone 5 API 29/30/35/36 validation is complete.
+Do not begin Milestone 6 without explicit authorization.
