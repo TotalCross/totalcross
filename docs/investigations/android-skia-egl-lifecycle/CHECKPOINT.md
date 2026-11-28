@@ -220,3 +220,26 @@ Resume in the isolated worktree
 /Users/flsobral/.codex/worktrees/fix-android-skia-egl-surface-lifecycle.
 Read this file first. Milestone 5 API 29/30/35/36 validation is complete.
 Do not begin Milestone 6 without explicit authorization.
+
+## M6 boundary A: clean integration branch prepared
+
+Prepared `fix/android-skia-egl-surface-lifecycle-pr` from latest `origin/master`
+`6beef491f28c63aa364d3661dd5c37ccff01fb0d`. The clean branch is pushed and
+remote HEAD verified at `3a200e50cb9a2a49e7f95a68377a45cf938433f8`.
+Its four focused commits carry production EGL cleanup, Skia initialization
+failure propagation, cleanup policy tests, and recovery/image-probe coverage.
+
+Transfer review retained the Java image-owner probe and C cleanup-policy test.
+Test-only context-loss, repeated-cleanup, EGL-init-failure, and Skia-surface-
+init-failure hooks remain behind the default-off `TC_ANDROID_EGL_LIFECYCLE_TESTS`
+compile definition. Diagnostic logging/options, investigation documents,
+artifacts, screenshots, temporary resource overlays, and the native rendering
+helper were excluded. No tests or builds were started in this boundary. Header
+validation and staged diff checks passed before each commit. Upstream master
+changes to CMake startup validation were preserved during conflict resolution.
+
+All four `initSkia()` call sites now handle the result. The shared software
+backend propagates only initialization failure; no non-Android build was run.
+Boundary B is next: verify the retained default-off runtime provenance, then
+run the focused customer, permission, and graphics-probe scenarios. Do not
+start hosted CI compilation or prepare a PR until their authorized boundaries.
