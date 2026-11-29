@@ -109,6 +109,6 @@ API 36 hardware-accelerated emulator. Provenance, per-case outcomes, disabled
 test hooks, customer/marker grant-in-place results, retained/shared rendering,
 and regression checks are in `M6-boundary-b-api36-validation.md` and
 `M6-boundary-b-api36-results.json`. Exact RGB24 counts, samples, and screenshot
-identities are in `M6-api36-pixel-assertions.json`; three orientation captures
-are `M6-api36-default-off-*.png`. Newly created-image interaction and direct
+identities are in `M6-api36-pixel-assertions.json`; three orientation orientation captures and the bounded-tap follow-up are
+`M6-api36-default-off-*.png`. Newly created-image interaction and direct
 EGL replacement proof were not established.

@@ -81,5 +81,21 @@
     "before": "a943b7b36c2229090bcee04683c834639a7ee690be9208a9ce337cd2370fe514",
     "landscape": "9b0413c0727071a31f87692a23172ad3716ca22b9c7df01ca6bc8f6331cde170",
     "after": "f7f183c3450855ed2463458cba4c1f6cda4a9fc936d1fc250d339527d013363c"
-  }
+  },
+  "post_bounded_tap_screenshot": "M6-api36-default-off-after-button-tap.png",
+  "post_bounded_tap_sha256": "3ea2481cb7f945f5a56f9ec1bd082c2f89ac443f23fdec8c448282296407babd",
+  "post_bounded_tap_pixel_result": {
+    "red": 95256,
+    "yellow": 31752,
+    "blue": 47628,
+    "green": 47628,
+    "magenta": 15876,
+    "cyan": 0,
+    "new_black_sample": [
+      255,
+      255,
+      255
+    ]
+  },
+  "limitation": "Bounded tap produced no confirmed application marker and follow-up screenshot contains no cyan image pixels; action delivery is unconfirmed, so new-image outcome remains BLOCKED rather than a graphics failure."
 }

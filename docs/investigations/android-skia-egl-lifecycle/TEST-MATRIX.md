@@ -238,5 +238,8 @@ equality with zero tolerance.
 | Exact customer denied-return / pregranted | Not in authorized Boundary B focused cases | NOT_RUN |
 | Four-API matrix / Boundary C | Explicitly out of scope | NOT_RUN |
 
+Bounded-tap screenshot shows zero cyan pixels, but input delivery was not
+confirmed; new-image result remains BLOCKED.
+
 Detailed outcomes and artifact identities: `evidence/M6-boundary-b-api36-results.json`.
 Pixel counts, samples, and capture hashes: `evidence/M6-api36-pixel-assertions.json`.

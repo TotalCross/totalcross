@@ -41,8 +41,10 @@ process alive. Equivalent portrait screenshots retained exact RGB24 color
 counts and representative samples for existing shared, retained, and newly
 retained screen images. Captures and the assertion data are
 `M6-api36-default-off-*.png` and `M6-api36-pixel-assertions.json`. A bounded
-button tap did not confirm the post-transition new-image action; new-image
-rendering and interaction are BLOCKED, not failed.
+button tap produced no application marker; its follow-up capture has zero cyan
+pixels and a white new-image sample. Because input delivery is unconfirmed,
+new-image rendering and interaction are BLOCKED, not failed. The capture is
+`M6-api36-default-off-after-button-tap.png`.
 
 No EGL destroy/create instrumentation is present in the clean runtime. The
 natural orientation transition and rendered pixels do not establish that EGL
