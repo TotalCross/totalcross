@@ -90,28 +90,34 @@ FINAL-REPORT.md is completed only at final consolidation.
   interaction, graceful termination, and direct default-off EGL replacement
   were blocked or not run. See evidence/M6-boundary-b-api36-validation.md.
   Pause for review before Boundary C.
-- [ ] (2026-11-29) Boundary C remains blocked after accepted run 46221527311
-  and one focused Linux/Win32 follow-up, 46226270443. macOS ARM64 compile/link
-  and architecture checks remain accepted from the earlier run. The follow-up
-  stopped in source packaging because a Python module import generated
-  `__pycache__` before the clean-source assertion; both build jobs were skipped.
-  The workflow defect is preserved in evidence. Further dispatch requires
-  explicit review; do not begin Boundary D. See
-  evidence/M6-boundary-c-run-46226270443.json.
-- [ ] Milestone 6: reconcile remaining evidence, finish FINAL-REPORT.md, and
-  verify the remote branch only after explicit approval.
+- [x] (2026-11-29) Close Boundary C as INCOMPLETE after hosted runs 46221527311
+  and 46226270443. Preserve macOS ARM64 compilation/linking and architecture
+  as PASS, Windows Win32 compilation/linking as PASS, Windows architecture as
+  BLOCKED, Linux x86_64 compilation/linking as BLOCKED, and desktop GLES as
+  NOT_APPLICABLE. A Python bytecode-cache side effect is a plausible
+  explanation for the final clean-source assertion, but CI did not identify an
+  offending file. Do not repair or dispatch the temporary workflow again.
+- [x] (2026-11-29) Complete Boundary D documentation-only closeout: review the
+  clean integration branch against current master, prepare issue and PR drafts,
+  record canonical PR workflow scope, and preserve remaining pre-merge gates.
+  Boundary C remains INCOMPLETE with independent per-platform outcomes; the
+  Python bytecode-cache cause is unconfirmed. No PR or remote issue update was
+  submitted. Pause for final approval.
 
 ## Current Architecture and Scope
 
 Android nativeSurfaceChanged reaches androidApplySurfaceChange in
-TotalCrossVM/src/nm/ui/backend/graphics/gles/gfx_Graphics_c.h. On a replacement
-native window, the current code destroys EGL state and releases the old native
-window before initializing a replacement EGL context. initGLES makes the new
-context current and calls initSkia; initSkia first releases the prior Skia
-screen surface. M2 logs showed that reset crashing under the replacement
-context. M3 moved only screen Skia cleanup before old EGL teardown in an
-isolated candidate; the old-context reset completed and the replacement
-surface initialized across the focused API 30 scenarios.
+TotalCrossVM/src/nm/ui/backend/graphics/gles/gfx_Graphics_c.h. Before the
+correction, replacement destroyed EGL before old screen Skia cleanup. M2
+recorded the old Skia surface being released while the replacement context
+was current; M3's isolated ordering candidate completed cleanup on the old
+current context before EGL teardown. The permanent implementation preserves
+the graphics thread, surface generation, and native-window ownership. It
+validates the associated EGL context and binding, uses normal Skia cleanup
+while valid/current (rebinding a valid non-current context when appropriate),
+and abandons the associated GrDirectContext before releasing GPU wrappers if
+the underlying context is lost or unavailable. It initializes replacement
+Skia resources only after EGL initialization succeeds.
 
 Scope is Android Skia/EGL surface recreation only. Permission recovery,
 SQLite, other platforms, graphics optimization, physical devices, and remote

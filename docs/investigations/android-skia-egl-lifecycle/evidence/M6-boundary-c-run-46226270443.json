@@ -22,7 +22,7 @@
       "clean_checkout_identity": "PASS",
       "compatibility_contract": "PASS",
       "provenance_and_archive": "BLOCKED",
-      "failure": "The inline Python process imported compatibility_contract without disabling bytecode generation. The resulting __pycache__ entry made the subsequent clean-source assertion fail before build-provenance.json was written."
+      "failure": "The clean-source assertion failed after the inline Python process imported compatibility_contract. The CI log did not identify an offending path; a Python bytecode-cache side effect is an unconfirmed hypothesis. The failure occurred before build-provenance.json was written."
     },
     "build_matrix": {
       "id": 141231984561,
@@ -34,6 +34,8 @@
     }
   },
   "classification": "Temporary workflow source-packaging setup defect; no production compile/link failure observed.",
+  "suspected_bytecode_cache_cause": "HYPOTHESIS_NOT_CONFIRMED; CI did not identify a file path.",
+  "boundary_disposition": "INCOMPLETE; do not repair or dispatch the temporary workflow again.",
   "resulting_artifacts": "No source archive or build artifacts were uploaded by this run.",
   "reused_inputs": {
     "prepared_dependencies": {
@@ -71,5 +73,5 @@
     "uncompressed_size_bytes": 72575,
     "uncompressed_sha256": "f4d766beb1373275df9ff22de09cc214b952741f35b896bbb123f97635df5223"
   },
-  "next_action": "Pause for explicit review before modifying the temporary workflow or dispatching another run. Do not begin Boundary D."
+  "next_action": "Boundary C is closed as INCOMPLETE. Do not repair or dispatch the temporary workflow again; Boundary D is documentation-only. Pause for final review."
 }

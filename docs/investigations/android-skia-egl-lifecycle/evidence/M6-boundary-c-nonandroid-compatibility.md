@@ -7,20 +7,20 @@ SPDX-License-Identifier: LGPL-2.1-only
 
 ## Current disposition
 
-Boundary C is paused after one corrected hosted workflow run and one focused
-Linux/Win32 follow-up. The clean
+Boundary C is closed as INCOMPLETE after one corrected hosted workflow run and
+one focused Linux/Win32 follow-up. The clean
 integration branch was built from commit
 `3a200e50cb9a2a49e7f95a68377a45cf938433f8`, tree
 `8408893fb78fc5f64afef04211aeda61d19228cf`. The workflow commit was
 `739209aa00042c5524c761f3e454e8f4d25d849a`; its run is
 [46221527311](https://github.com/TotalCross/totalcross/actions/runs/46221527311).
 
-macOS ARM64 passed compilation, linking, and binary architecture/hash checks.
-Linux was blocked before source compilation by missing build provenance in the
-container. Windows compilation and linking succeeded, but the post-build
-architecture check failed and no PE identity was recorded. Boundary C remains
-incomplete. No integration source was changed. The focused follow-up run is
-detailed below; no retry is authorized without explicit review.
+macOS ARM64 compilation, linking, and architecture/hash verification passed.
+Windows compilation and linking passed; binary architecture verification is
+blocked. Linux x86_64 compilation and linking are blocked before source
+compilation. Desktop GLES is not applicable to the selected software
+configurations. No integration source was changed, and no complete desktop
+compatibility claim is made.
 
 ## Workflow correction and preflight
 
@@ -108,12 +108,12 @@ folder. The macOS `build-identities.json` records both validated ARM64 outputs.
 The Linux and Windows GitHub artifacts retain their diagnostic logs for the
 artifact retention period.
 
-## Resume action
+## Final disposition
 
-Review the focused follow-up blocker below. Any additional hosted run requires
-explicit review and narrowly targeted authorization. Preserve the successful
-macOS evidence without rebuilding it. Keep the integration branch unchanged
-and do not begin Boundary D.
+Boundary C is closed as INCOMPLETE. Do not repair or dispatch the temporary
+workflow again. Preserve the successful macOS evidence and keep the clean
+integration branch unchanged. Boundary D is authorized and covers review and
+documentation only.
 
 ## Focused provenance follow-up — run 46226270443
 
@@ -128,11 +128,12 @@ both remained unexpired.
 
 Package job 141231929817 verified the clean integration commit/tree and passed
 compatibility validation. Its source-provenance step then failed at the
-post-import clean-source assertion. The inline Python imported
-`compatibility_contract` without disabling bytecode generation; CPython's
-default import behavior wrote a local `__pycache__` entry, so Git saw a dirty
-checkout. The workflow stopped before writing `build-provenance.json` or
-packing source. The Linux and Windows build jobs were skipped. There was no
+clean-source assertion after the inline Python imported
+`compatibility_contract`. A Python bytecode-cache side effect is a plausible
+explanation, but CI did not identify an offending path; this remains a
+hypothesis rather than a confirmed file-level finding. The workflow stopped
+before writing `build-provenance.json` or packing source. The Linux and Windows
+build jobs were skipped. There was no
 compilation, linking, architecture validation, or final-run artifact upload.
 This is a workflow setup failure, not a production compile/link regression.
 
@@ -148,6 +149,7 @@ The retained package log is
 SHA-256 `9331ac3f16243c86cce2120688a6415a7cff94ce8f10776578aaa2f0086ef607`;
 decompressed log SHA-256
 `f4d766beb1373275df9ff22de09cc214b952741f35b896bbb123f97635df5223`).
-The machine-readable outcome is `M6-boundary-c-run-46226270443.json`. No
-additional run should be dispatched without explicit review. Boundary C
-remains incomplete; Boundary D has not started.
+The machine-readable outcome is `M6-boundary-c-run-46226270443.json`. Boundary C
+is closed as INCOMPLETE due to the temporary workflow blockers. Do not repair
+or dispatch the temporary workflow again. Boundary D documentation is
+complete; no additional experiment is authorized by this checkpoint.

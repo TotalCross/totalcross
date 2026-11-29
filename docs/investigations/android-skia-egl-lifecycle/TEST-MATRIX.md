@@ -277,23 +277,25 @@ hashes, failure classifications, and evidence artifact digests are in
 `evidence/M6-boundary-c-nonandroid-compatibility.md`.
 
 At the run 46221527311 checkpoint, no further workflow had been dispatched.
-Boundary C remains incomplete; do not begin Boundary D.
+Boundary C was closed as INCOMPLETE on 2026-11-29; see the final independent
+outcomes below. Boundary D documentation closeout is authorized and complete.
 
 
 ### Focused provenance follow-up — run 46226270443
 
 This single Linux/Windows-only workflow run used temporary workflow commit
 `a1846636937d7ad13e2952f6831ab256d10377fb` and the unchanged integration
-revision/tree. The clean checkout and compatibility checks passed. Importing
-`compatibility_contract` created Python bytecode before the subsequent clean-
-source assertion, which then failed. Both target jobs were skipped; no build or
-artifact validation ran.
+revision/tree. The clean checkout and compatibility checks passed. The inline
+provenance step then failed its clean-source assertion after importing
+`compatibility_contract`. A Python bytecode-cache side effect is suspected, but
+the CI log did not identify an offending file; this remains a hypothesis. Both
+target jobs were skipped; no build or artifact validation ran.
 
 | Configuration/check | Status | Evidence |
 | --- | --- | --- |
 | Source checkout identity and clean check | PASS | Package job 141231929817 |
 | Compatibility contract validation | PASS | Package job 141231929817 |
-| Provenance generation and source archive | BLOCKED | Bytecode made checkout appear dirty before provenance write |
+| Provenance generation and source archive | BLOCKED | Clean-source assertion failed after import; no offending path identified |
 | Linux x86_64 Release compile/link | BLOCKED | Build job skipped before target execution |
 | Windows Win32/I386 Release compile/link | BLOCKED | Build job skipped before target execution |
 | Linux x86_64 output architecture and hashes | NOT_RUN | No binary produced |
@@ -301,8 +303,38 @@ artifact validation ran.
 | Raw binary/evidence artifact upload | NOT_RUN | Packaging failed before source artifact upload |
 | macOS ARM64 | PASS (prior run) | Accepted result from run 46221527311; not repeated |
 
-The failure is isolated to the temporary workflow's inline Python import and
-is not evidence of a production compile/link failure. The exact blocker and
-run log hash are recorded in
-`evidence/M6-boundary-c-run-46226270443.json`. No additional run is authorized
-without explicit review; Boundary C remains incomplete.
+The failure is in temporary workflow setup and is not evidence of a production
+compile/link failure. The exact CI message and run log hash are recorded in
+`evidence/M6-boundary-c-run-46226270443.json`. Boundary C is closed as
+INCOMPLETE; do not repair or dispatch the temporary workflow again.
+
+
+## Boundary C final independent outcomes
+
+| Configuration/result | Status | Evidence |
+| --- | --- | --- |
+| macOS ARM64 compilation and linking | PASS | Run 46221527311 |
+| macOS ARM64 binary architecture verification | PASS | Mach-O ARM64 outputs verified in run 46221527311 |
+| Windows Win32 compilation and linking | PASS | Run 46221527311 build log reported successful Launcher.exe and tcvm.dll links |
+| Windows I386 binary and 32-bit pointer verification | BLOCKED | Post-build architecture checks did not complete; no retained PE binaries |
+| Linux x86_64 compilation and linking | BLOCKED | Run 46221527311 stopped at build identity before compilation |
+| Desktop GLES/Skia | NOT_APPLICABLE | Both selected desktop configurations used Skia, software surfaces, and SDL |
+| Final Linux/Win32-focused workflow run | BLOCKED before both builds | Run 46226270443 stopped in temporary source packaging; possible bytecode-cache side effect is an unconfirmed hypothesis |
+
+Boundary C is closed as INCOMPLETE because temporary workflow setup prevented
+the required Linux and Windows architecture results. The possible
+bytecode-cache side effect is a hypothesis, not a confirmed file-level cause.
+These statuses do not establish complete desktop compatibility. Boundary D
+did not run builds or tests.
+
+## Boundary D documentation and review
+
+| Review item | Result | Evidence |
+| --- | --- | --- |
+| Integration base comparison | PASS | Refreshed `origin/master` `6beef491f28c63aa364d3661dd5c37ccff01fb0d` |
+| Four logical integration commits / ten changed files | PASS | Integration HEAD `3a200e50cb9a2a49e7f95a68377a45cf938433f8`; `git diff --stat` and file list |
+| Scope contains production correction and permanent regression coverage only | PASS | Reviewed all changed paths; no workflow or diagnostic artifacts |
+| Integration behavior matches validated investigation correction | PASS | Valid-context cleanup, unavailable-context abandon path, and replacement initialization ordering reviewed |
+| Material production defect discovered | NO | Review-only; no production edits or tests |
+| Canonical PR workflow scope documented | PASS | `drafts/pull-request-draft.md` |
+| Issue and PR drafts prepared; no remote updates | PASS | `drafts/issue-563-update.md`, `drafts/tcui-resource-issue-proposal.md`, `drafts/pull-request-draft.md` |

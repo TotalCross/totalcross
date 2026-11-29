@@ -7,16 +7,16 @@ SPDX-License-Identifier: LGPL-2.1-only
 
 ## Current milestone
 
-Milestone 6 Boundary C is paused after one focused hosted follow-up failed in
-source packaging before either target build started. The previous run's macOS
-ARM64 compile/link and architecture/hash checks remain accepted. Linux and
-Windows compilation did not run in the follow-up; the earlier Windows
-compile/link succeeded, but its PE and pointer-size checks remain unverified.
-The new failure is a temporary-workflow clean-source check tripped by Python
-bytecode generated while importing the compatibility-contract module. No
-production source changed. The integration branch remains unchanged. Preserve
-the failure and wait for explicit review before another dispatch or Boundary D.
-See `evidence/M6-boundary-c-nonandroid-compatibility.md` and
+Milestone 6 Boundary C is closed as INCOMPLETE. macOS ARM64 compilation,
+linking, and architecture verification passed; Windows Win32 compilation and
+linking passed, while its binary architecture verification is BLOCKED; Linux
+x86_64 compilation and linking are BLOCKED. Desktop GLES is NOT_APPLICABLE to
+the selected software configurations. Run 46226270443 stopped before either
+target build at a temporary workflow source-packaging assertion. A Python
+bytecode-cache side effect is only a hypothesis: CI did not identify an
+offending path. Do not repair or dispatch that workflow again. Boundary D is
+authorized and complete; the integration branch remains unchanged. See
+`evidence/M6-boundary-c-nonandroid-compatibility.md` and
 `evidence/M6-boundary-c-workflow-results.json`.
 
 ## Completed sub-milestones
@@ -189,14 +189,32 @@ resources and M2's all-phase ADB Back timeout remain independent findings and
 were not fixed. M6 and non-Android compile review remain pending authorization
 and final PR review, respectively.
 
-## Exact next concrete action
+## Boundary D final checkpoint
 
-Boundary C is paused after hosted run 46226270443. Its source package job
-failed after verifying the integration checkout and compatibility contract;
-the Linux and Windows build jobs were skipped. The exact run/job, log hash,
-preflight results, and proposed narrow workflow correction are recorded in
-`evidence/M6-boundary-c-run-46226270443.json`. Another dispatch requires
-explicit review. Do not begin Boundary D.
+The final review compared integration branch
+`fix/android-skia-egl-surface-lifecycle-pr` at
+`3a200e50cb9a2a49e7f95a68377a45cf938433f8` (tree
+`8408893fb78fc5f64afef04211aeda61d19228cf`) with refreshed `origin/master`
+`6beef491f28c63aa364d3661dd5c37ccff01fb0d`. It contains exactly four logical
+commits and ten VM files limited to the production correction and permanent
+regression coverage. No workflow, diagnostic artifact, or investigation-only
+file is present, and no material defect was found. Its valid-context and
+lost/unavailable-context cleanup paths match the validated investigation
+implementation. No builds or tests were run for Boundary D.
+
+Boundary C's final outcomes remain independent: macOS ARM64 compile/link and
+architecture PASS; Windows Win32 compile/link PASS; Windows architecture
+BLOCKED; Linux x86_64 compile/link BLOCKED; desktop GLES NOT_APPLICABLE. The
+bytecode-cache explanation remains unconfirmed. The final report, evidence
+index, issue drafts, and PR draft are in this directory and `drafts/`.
+
+At the pre-closeout checkpoint, all three remote branch identities were verified. Investigation branch
+`fix/android-skia-egl-surface-lifecycle` had pre-closeout checkpoint
+`58216c72cd84e1dec3a414a0d9e79b5d60a34ea2`; integration remains at
+`3a200e50cb9a2a49e7f95a68377a45cf938433f8`; temporary workflow remains at
+`a1846636937d7ad13e2952f6831ab256d10377fb`. The user is reviewing the
+documentation closeout; do not open the PR, modify issue 563 remotely, or
+start more validation until explicitly approved.
 
 ## Milestone 4 checkpoint update
 
@@ -224,8 +242,10 @@ cutoff. Milestone 5 had not begun when this M4 closeout was recorded.
 
 Resume in the isolated worktree
 /Users/flsobral/.codex/worktrees/fix-android-skia-egl-surface-lifecycle.
-Read this file first. Milestone 5 API 29/30/35/36 validation is complete.
-Do not begin Milestone 6 without explicit authorization.
+Read this file first. The pre-closeout checkpoint was
+`58216c72cd84e1dec3a414a0d9e79b5d60a34ea2`; Boundary D documentation and
+drafts are complete. Await final review. Do not open a PR, modify issue 563
+remotely, or start another validation campaign before explicit approval.
 
 ## M6 boundary A: clean integration branch prepared
 
@@ -304,10 +324,10 @@ as [46226270443](https://github.com/TotalCross/totalcross/actions/runs/462262704
 against the unchanged integration revision
 `3a200e50cb9a2a49e7f95a68377a45cf938433f8` and tree
 `8408893fb78fc5f64afef04211aeda61d19228cf`. Clean-checkout verification and
-the compatibility-contract check passed. The provenance step then imported
-`compatibility_contract` in a fresh Python process without disabling bytecode
-generation; the subsequent clean-source assertion saw the resulting local
-`__pycache__` file and stopped packaging. Linux and Windows matrix jobs were
+the compatibility-contract check passed. The provenance step then failed its
+clean-source assertion after importing `compatibility_contract`. A generated
+Python bytecode cache is a plausible cause, but the CI log did not identify
+the offending path; this remains a hypothesis. Linux and Windows matrix jobs were
 skipped, so neither compiled or linked and no final-run artifacts were
 uploaded. This is a temporary workflow setup defect, not a source regression.
 
@@ -315,7 +335,24 @@ Preflight passed YAML parsing, outer and nested Bash syntax, all embedded
 Python syntax, unset/non-empty dependency-override behavior, PE32/I386 fixture
 acceptance and AMD64/PE32+ rejection, compiler-configuration pointer-size
 patterns, artifact-path checks, diff checks, and copyright-header validation.
-Prepared dependency and bridge artifacts remain available. The next action is
-review of a narrow `sys.dont_write_bytecode = True` guard before the inline
-module import; do not dispatch again without explicit review. Boundary C
-remains incomplete; Boundary D has not started.
+Prepared dependency and bridge artifacts remain available. Boundary C is
+closed as INCOMPLETE due to temporary workflow blockers. Do not repair or
+dispatch the temporary workflow again. Boundary D is complete.
+
+## M6 Boundary D documentation closeout
+
+Final production review found four integration commits and ten changed VM
+files against refreshed `origin/master` `6beef491f28c63aa364d3661dd5c37ccff01fb0d`.
+The branch contains only the validated production correction and permanent
+cleanup/recovery coverage. No diagnostic instrumentation or workflow edits
+were transferred, and no material defect was found. Canonical PR CI is broader
+than Boundary C: the merge workflow selects the full build scope for these VM
+changes; the native-startup regression workflow also matches
+`TotalCrossVM/CMakeLists.txt`. The final PR draft lists those jobs and the
+remaining Linux, Windows architecture, and canonical-CI gates.
+
+The final report separates historical reproduction, M2/M3 causality, the
+production contract, four-API functional results, diagnostic replacement
+evidence, default-off rendering, clean integration validation, and incomplete
+desktop checks. The TCUI issue proposal and issue 563 update are prepared but
+were not submitted. The ADB Back timeout remains a separate harness limitation.
