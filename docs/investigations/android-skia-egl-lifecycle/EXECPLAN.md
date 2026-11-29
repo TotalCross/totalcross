@@ -82,8 +82,16 @@ FINAL-REPORT.md is completed only at final consolidation.
   from rendered pixels. See evidence/M5-api29-validation.md.
 - [x] (2026-11-28) Consolidate API 29/30/35/36 functional outcomes and
   diagnostic replacement evidence in evidence/M5-summary.md. Pause before M6.
-- [ ] Milestone 6: reconcile evidence, finish FINAL-REPORT.md, and verify the
-  remote branch.
+- [x] (2026-11-29) Execute the authorized M6 Boundary B clean integration
+  API 36 slice. The integration Release runtime and retained cleanup-policy
+  test passed; exact and marker grant-in-place returned to live processes,
+  marker create/delete passed, and retained/shared image pixels matched across
+  natural orientation recreation. Exact customer filesystem proof, new-image
+  interaction, graceful termination, and direct default-off EGL replacement
+  were blocked or not run. See evidence/M6-boundary-b-api36-validation.md.
+  Pause for review before Boundary C.
+- [ ] Milestone 6: reconcile remaining evidence, finish FINAL-REPORT.md, and
+  verify the remote branch only after explicit approval.
 
 ## Current Architecture and Scope
 

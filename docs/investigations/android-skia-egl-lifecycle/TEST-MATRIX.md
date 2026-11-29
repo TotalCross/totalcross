@@ -213,3 +213,30 @@ RGB24 counts, bounds, samples, and screenshot hashes are in
 evidence/M5-api29-pixel-assertions.json. The report is
 evidence/M5-api29-validation.md. All screenshot assertions used exact RGB
 equality with zero tolerance.
+
+
+## Milestone 6 — Boundary B clean integration API 36
+
+| Case | Expected assertions | Status |
+| --- | --- | --- |
+| Integration branch contents and production behavior comparison | Intended correction/tests only; matches validated investigation lifecycle behavior | PASS |
+| Clean Android ARM64 standard Release build | Integration source revision; default-off runtime and APK provenance recorded | PASS |
+| Diagnostic and test hooks | Build option off; diagnostic properties zero; diagnostic strings absent | PASS |
+| Cleanup policy regression test | Compile with warnings as errors; five cases | PASS |
+| Graphics probe buildability | Compile against compatible SDK jar | PASS |
+| Exact customer startup and grant-in-place | Actual UID app-op allow; Settings return to same process | PASS |
+| Exact customer filesystem create/delete assertion | Direct operation evidence | BLOCKED |
+| Marker startup and grant-in-place | Actual UID app-op allow; Settings return to same process | PASS |
+| Marker filesystem operation | Create and delete `/sdcard/asd` | PASS |
+| Natural portrait-landscape-portrait transition | Same process remains alive | PASS |
+| Retained/shared image rendering | Exact representative RGB24 counts and samples in equivalent portrait screenshots | PASS |
+| Newly created image after recreation | Confirmed button action and cyan/black pixels | BLOCKED |
+| Post-transition interaction/repaint | Confirmed input response | BLOCKED |
+| Default-off EGL replacement | Direct destroy/create evidence | NOT_RUN |
+| Normal termination | Graceful exit assertion | NOT_RUN |
+| Native crash scan | No original native crash in focused runs | PASS |
+| Exact customer denied-return / pregranted | Not in authorized Boundary B focused cases | NOT_RUN |
+| Four-API matrix / Boundary C | Explicitly out of scope | NOT_RUN |
+
+Detailed outcomes and artifact identities: `evidence/M6-boundary-b-api36-results.json`.
+Pixel counts, samples, and capture hashes: `evidence/M6-api36-pixel-assertions.json`.

@@ -1,0 +1,144 @@
+{
+  "boundary": "M6-B",
+  "date_utc": "2026-11-29",
+  "integration_branch": "fix/android-skia-egl-surface-lifecycle-pr",
+  "integration_revision": "3a200e50cb9a2a49e7f95a68377a45cf938433f8",
+  "investigation_branch": "fix/android-skia-egl-surface-lifecycle",
+  "investigation_revision": "6180507ad4f2f4a49a350b8e43383060c1a01c56",
+  "build": {
+    "configuration": "Android standard Release, arm64-v8a; 86 actionable tasks, 22 executed, 3 cached, 61 up-to-date; native dependencies from pinned depot-tools 0fd3c98727c87a441bc9c8d2c8dd2b731ef0861a",
+    "runtime_path": "TotalCrossVM/android/tcvm/build/intermediates/cxx/Release/61146q5v/obj/arm64-v8a/libtcvm.so",
+    "runtime_sha256": "c2e8c67f1525aa50ce9926399324f65a992f3a7e2965f6abd72044d600e4470a",
+    "clean_integration_apk": "app-standard-release-unsigned.apk",
+    "clean_integration_apk_sha256": "b621ad93896f8e923841b9e404ccf7c04b1f4c84b80a846a54aa6e08565adcba",
+    "sdk_jar_sha256": "79c0f047497e1da65f5b49466f58eb9a04dc876b1bfd571e07cdc5438659a7d7",
+    "test_hooks": "TC_ANDROID_EGL_LIFECYCLE_TESTS=OFF; diagnostic build option absent; diagnostic/test property strings absent from runtime; emulator properties explicitly zero before probe launch",
+    "customer_exact_apk_sha256": "3177af2e0b9e4b55540c45214fb9a1297f1b105c7915ff162282fd85838e2bc1",
+    "customer_marker_apk_sha256": "c1f6e87b33133570f47fe9b849e7083e8b821c669d6152d383da63309bbf6175",
+    "graphics_probe_apk_sha256": "62486fb95ee2f9e5b180d6b5ed95c367f7597e02f760ba6c704b11713c7f0d53",
+    "customer_source_apk_sha256": "57077a7a59b95f56160a04ba4dad0f357e18a23d218b1ddb6a4c1562a6f9fa1f",
+    "marker_source_apk_sha256": "5be0892149d93045aff5b236a2e2ed101ac7289b406fb2dbdebbf8b22b42a063"
+  },
+  "device": {
+    "serial": "emulator-5556",
+    "api": 36,
+    "abi": "arm64-v8a",
+    "fingerprint": "google/sdk_gphone64_arm64/emu64a:16/BE2A.250530.026.F3/13894323:userdebug/dev-keys",
+    "renderer": "Google (Apple), Android Emulator OpenGL ES Translator (Apple M1 Pro), GLES 3.0"
+  },
+  "outcomes": [
+    {
+      "case": "Clean integration branch content and production behavior comparison",
+      "status": "PASS",
+      "detail": "Only intended production correction and permanent tests; production cleanup order and context-validity decisions match investigation implementation. Investigation-only diagnostics/logging omitted."
+    },
+    {
+      "case": "Default-off Android ARM64 Release build provenance",
+      "status": "PASS",
+      "detail": "Built from clean integration revision 3a200e50; runtime hash and APK identities above; diagnostic instrumentation and test hooks disabled."
+    },
+    {
+      "case": "Cleanup policy regression test",
+      "status": "PASS",
+      "detail": "Compiled with clang -std=c99 -Wall -Wextra -Werror and executed; 5 cases passed."
+    },
+    {
+      "case": "Application graphics probe buildability",
+      "status": "PASS",
+      "detail": "Compiled with javac --release 8 against the compatible SDK jar."
+    },
+    {
+      "case": "Normal startup: exact customer application",
+      "status": "PASS",
+      "detail": "Launched on API 36; app opened its All Files Access Settings flow."
+    },
+    {
+      "case": "Exact customer grant in place",
+      "status": "PASS",
+      "detail": "Actual MANAGE_EXTERNAL_STORAGE UID app-op became allow; returned to same live PID 22200."
+    },
+    {
+      "case": "Exact customer filesystem create/delete assertion",
+      "status": "BLOCKED",
+      "detail": "No dedicated operation marker/assertion was captured; no leftover /sdcard/asd was observed after authorized relaunch. Absence alone does not prove both operations."
+    },
+    {
+      "case": "Normal startup: marker application",
+      "status": "PASS",
+      "detail": "Launched on API 36 and opened its All Files Access Settings flow."
+    },
+    {
+      "case": "Marker grant in place",
+      "status": "PASS",
+      "detail": "UID app-op became allow and Settings returned to same live PID 22502."
+    },
+    {
+      "case": "Marker filesystem create/delete",
+      "status": "PASS",
+      "detail": "TC_CLIENT_MAIN CREATED /sdcard/asd then DELETED /sdcard/asd; path operation completed."
+    },
+    {
+      "case": "Default-off natural orientation transition",
+      "status": "PASS",
+      "detail": "Portrait to landscape to portrait screenshots captured; same probe PID 22713 remained live. EGL destroy/create was not inferred from orientation or surface callbacks."
+    },
+    {
+      "case": "Retained, shared, and existing image rendering after transition",
+      "status": "PASS",
+      "detail": "Exact RGB24 counts and representative shifted-coordinate samples matched in equivalent portrait screenshots. See M6-api36-pixel-assertions.json."
+    },
+    {
+      "case": "New image rendering after transition",
+      "status": "BLOCKED",
+      "detail": "A bounded tap did not produce a confirmed application probe marker. No cyan/new-image pixel assertion was recorded; not treated as a graphics failure."
+    },
+    {
+      "case": "Continued interaction/repaint",
+      "status": "BLOCKED",
+      "detail": "Process remained alive, but post-transition button action was not confirmed."
+    },
+    {
+      "case": "Confirmed EGL replacement in clean default-off runtime",
+      "status": "NOT_RUN",
+      "detail": "No direct EGL lifecycle instrumentation in production runtime; rendering and orientation transition do not prove EGL replacement."
+    },
+    {
+      "case": "Normal app termination",
+      "status": "NOT_RUN",
+      "detail": "No graceful termination assertion captured during this slice."
+    },
+    {
+      "case": "Native crash scan",
+      "status": "PASS",
+      "detail": "No original native crash observed in focused app runs; prior focused log review found no native fatal signature."
+    },
+    {
+      "case": "API 36 exact customer denied-return",
+      "status": "NOT_RUN",
+      "detail": "Outside this Boundary B focused grant-in-place execution."
+    },
+    {
+      "case": "API 36 pregranted control",
+      "status": "NOT_RUN",
+      "detail": "Outside this Boundary B focused grant-in-place execution."
+    },
+    {
+      "case": "Four-API matrix and Boundary C",
+      "status": "NOT_RUN",
+      "detail": "Explicitly out of scope; awaiting approval."
+    }
+  ],
+  "native_crash_scan": {
+    "logcat_lines": 6404,
+    "logcat_sha256": "a44f970a63320c56fb47981955db58faa0b4aee823a550c83f42609c90fb73c9",
+    "full_log_local_path": "/tmp/codex-m6b-api36-logcat.txt",
+    "pattern_counts": {
+      "fatal_signal": 0,
+      "fatal_exception": 0,
+      "sigsegv": 0,
+      "native_crash": 0,
+      "tcvm_crash": 0
+    },
+    "result": "PASS"
+  }
+}

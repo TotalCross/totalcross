@@ -1,0 +1,85 @@
+{
+  "device": "emulator-5556 API 36 arm64-v8a",
+  "source_runtime_sha256": "c2e8c67f1525aa50ce9926399324f65a992f3a7e2965f6abd72044d600e4470a",
+  "orientation_comparison": "portrait-before vs portrait-after-rotation, both 1080x2400 RGB24",
+  "assertion_method": "exact RGB24 color counts and representative pixel samples; zero tolerance",
+  "expected_color_counts": {
+    "red": 95256,
+    "yellow": 31752,
+    "blue": 47628,
+    "green": 47628,
+    "magenta": 15876,
+    "cyan_new_image": 0
+  },
+  "before_counts": {
+    "red": 95256,
+    "yellow": 31752,
+    "blue": 47628,
+    "green": 47628,
+    "magenta": 15876,
+    "cyan": 0,
+    "white": 2014943
+  },
+  "after_counts": {
+    "red": 95256,
+    "yellow": 31752,
+    "blue": 47628,
+    "green": 47628,
+    "magenta": 15876,
+    "cyan": 0,
+    "white": 2012664
+  },
+  "after_representative_samples": {
+    "red": [
+      255,
+      0,
+      0
+    ],
+    "yellow": [
+      255,
+      255,
+      0
+    ],
+    "shared_red": [
+      255,
+      0,
+      0
+    ],
+    "shared_yellow": [
+      255,
+      255,
+      0
+    ],
+    "blue": [
+      0,
+      0,
+      255
+    ],
+    "white": [
+      255,
+      255,
+      255
+    ],
+    "green": [
+      0,
+      255,
+      0
+    ],
+    "magenta": [
+      255,
+      0,
+      255
+    ]
+  },
+  "screenshots": {
+    "before": "M6-api36-default-off-portrait-before.png",
+    "landscape": "M6-api36-default-off-landscape.png",
+    "after": "M6-api36-default-off-portrait-after-rotation.png"
+  },
+  "limitations": "New-image interaction did not register; these assertions cover only existing retained/shared content. Image-count equality confirms rendering, not EGL replacement.",
+  "screenshot_sha256": {
+    "before": "a943b7b36c2229090bcee04683c834639a7ee690be9208a9ce337cd2370fe514",
+    "landscape": "9b0413c0727071a31f87692a23172ad3716ca22b9c7df01ca6bc8f6331cde170",
+    "after": "f7f183c3450855ed2463458cba4c1f6cda4a9fc936d1fc250d339527d013363c"
+  }
+}

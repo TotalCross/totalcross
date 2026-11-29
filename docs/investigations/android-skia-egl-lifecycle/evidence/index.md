@@ -102,3 +102,13 @@ separate EGL replacement evidence for APIs 29, 30, 35, and 36. It distinguishes
 the historical 7.3.0 crashes, current corrected-runtime outcomes, rendering
 assertions, direct diagnostic replacement evidence, and default-off replacement
 events that were not recorded.
+
+
+M6 Boundary B used the clean integration branch ARM64 Release runtime on the
+API 36 hardware-accelerated emulator. Provenance, per-case outcomes, disabled
+test hooks, customer/marker grant-in-place results, retained/shared rendering,
+and regression checks are in `M6-boundary-b-api36-validation.md` and
+`M6-boundary-b-api36-results.json`. Exact RGB24 counts, samples, and screenshot
+identities are in `M6-api36-pixel-assertions.json`; three orientation captures
+are `M6-api36-default-off-*.png`. Newly created-image interaction and direct
+EGL replacement proof were not established.

@@ -7,15 +7,13 @@ SPDX-License-Identifier: LGPL-2.1-only
 
 ## Current milestone
 
-Milestone 4 is accepted and closed. Milestone 5 API 29, 30, 35, and 36
-functional validation is complete using the corrected default-off ARM64
-Release runtime. Customer permission states and marker filesystem results
-matched; graphics probes passed exact image-pixel assertions through the
-recorded transitions. Accepted diagnostic evidence separately establishes
-ordered EGL replacement on API 30 and a natural Settings-return replacement
-on API 36. The default-off EGL replacement event assertion remains NOT_RUN
-where lifecycle logging was suppressed. See evidence/M5-summary.md. Pause
-before M6 and wait for explicit approval.
+Milestone 6 Boundary B reached its authorized execution checkpoint. The clean
+integration branch build, focused grant-in-place flows, marker filesystem
+assertion, retained/shared rendering, cleanup policy test, and probe compilation
+passed. Exact-customer filesystem operation, new-image interaction/rendering,
+graceful termination, and direct default-off EGL replacement proof remain
+blocked or unrun as recorded in `evidence/M6-boundary-b-api36-validation.md`.
+Stop here and wait for explicit review; do not begin Boundary C.
 
 ## Completed sub-milestones
 
@@ -243,3 +241,18 @@ backend propagates only initialization failure; no non-Android build was run.
 Boundary B is next: verify the retained default-off runtime provenance, then
 run the focused customer, permission, and graphics-probe scenarios. Do not
 start hosted CI compilation or prepare a PR until their authorized boundaries.
+
+
+## M6 Boundary B: clean integration validation checkpoint
+
+The clean integration branch remains at `3a200e50cb9a2a49e7f95a68377a45cf938433f8`;
+its remote identity was verified. Investigation history remains at
+`6180507ad4f2f4a49a350b8e43383060c1a01c56`; its remote identity was verified.
+No production changes were necessary. The clean default-off ARM64 Release runtime
+was built from the integration branch. Artifact provenance and hashes, API 36
+permission outcomes, pixel assertions, per-case PASS/BLOCKED/NOT_RUN statuses,
+and regression results are in `evidence/M6-boundary-b-api36-results.json`,
+`evidence/M6-api36-pixel-assertions.json`, and
+`evidence/M6-boundary-b-api36-validation.md`. This checkpoint does not prove
+EGL replacement in the default-off configuration. Await explicit authorization
+before Boundary C.
