@@ -5,69 +5,112 @@ SPDX-License-Identifier: LGPL-2.1-only
 -->
 # M6 Boundary C — hosted graphics compatibility checkpoint
 
-## Result
+## Current disposition
 
-Boundary C is paused at a workflow configuration blocker. All three requested
-hosted configurations reached CMake configuration on the exact integration
-source revision, but each stopped before compilation or linking. No compiler
-or linker failure was observed, and no production source change was made.
+Boundary C is paused after its single corrected hosted workflow run. The clean
+integration branch was built from commit
+`3a200e50cb9a2a49e7f95a68377a45cf938433f8`, tree
+`8408893fb78fc5f64afef04211aeda61d19228cf`. The workflow commit was
+`739209aa00042c5524c761f3e454e8f4d25d849a`; the run is
+[46221527311](https://github.com/TotalCross/totalcross/actions/runs/46221527311).
 
-The final run was [46210167576](https://github.com/TotalCross/totalcross/actions/runs/46210167576),
-using integration revision `3a200e50cb9a2a49e7f95a68377a45cf938433f8` and tree
-`8408893fb78fc5f64afef04211aeda61d19228cf`. The run's dependency and bridge
-preparation job passed. It prepared Skia `skia-158dc9d7-r8` and generated native
-bridges from that source. The exact per-platform job IDs and earlier workflow
-attempts are in `M6-boundary-c-workflow-results.json`.
+macOS ARM64 passed compilation, linking, and binary architecture/hash checks.
+Linux was blocked before source compilation by missing build provenance in the
+container. Windows compilation and linking succeeded, but the post-build
+architecture check failed and no PE identity was recorded. Boundary C remains
+incomplete. No integration source was changed, and no further workflow was
+dispatched.
 
-## Failure classification
+## Workflow correction and preflight
 
-Linux x86_64, macOS ARM64, and Windows Win32 all stopped at
-`AutoFetchZlibNg.cmake:27` with “No zlib-ng release is pinned in deps.yml.”
-The hosted prepare artifact contains `zlib-ng-2.1.6-r3` in both its dependency
-manifest and pinned `deps.yml`. The temporary workflow assigned empty
-`ZLIB_NG_RELEASE_TAG` values from empty repository secrets to the build job and
-Linux container. CMake treats a defined-but-empty environment value as an
-explicit release override and therefore does not use the repository pin. This
-is a temporary validation-workflow configuration failure, not evidence of a
-source defect or a failure in master. The canonical workflow only exports
-release overrides when they are non-empty.
+The isolated workflow branch is `codex/m6-boundary-c-ci-validation` at
+`739209aa00042c5524c761f3e454e8f4d25d849a`. It now mirrors the canonical
+`build.yml` non-empty dependency override export for each build-stage dependency.
+Docker environment arguments include release/repository overrides only when
+populated; credential forwarding remains unchanged. The Linux build also uses
+the canonical `ccache-linux-amd64` key pattern.
 
-Run 46209531079 also failed before CMake because its temporary metadata lookup
-assumed fields absent from the prepared manifest. Run 46209791266 was cancelled
-during preparation before any platform build. Run 46209895492 failed before
-compilation due a Python mapping syntax issue and a Windows extraction-path
-problem. These runs are preserved separately and are not counted as source
-build failures.
+Preflight passed before dispatch: YAML parsing, eight Bash scripts including
+the nested container command, embedded Python syntax, Windows command/path
+review, source revision/tree assertions, and artifact/manifest extraction.
+Unset override simulations exported and forwarded nothing; non-empty
+simulations propagated all ten tag/repository values. A dry run of
+`prepare-native-dependencies.sh` showed the repository pins remain effective:
+`zlib-ng-2.1.6-r3` and `skia-158dc9d7-r8`, while synthetic non-empty values were
+honored. No native desktop build was run locally.
 
-## Requested target outcomes
+The corrected run reused dependency artifact 15289146736 and native bridge
+artifact 15289626047 from run 46210167576. The previous run's preparation had
+verified the same integration source revision/tree. The dependency tar hash,
+bridge artifact digest, and prepared manifest details are recorded in
+`M6-boundary-c-workflow-results.json`.
 
-| Configuration | Hosted environment and compiler | Result |
-| --- | --- | --- |
-| Linux x86_64 Release | `ubuntu-22.04`, canonical `totalcross/linux-amd64:v1.0.7`; GNU 7.5.0 | BLOCKED at CMake configure; no compile/link or binary artifact |
-| macOS ARM64 Release | `xcode-27`; AppleClang 21.0.0.21000334, Ninja | BLOCKED at CMake configure; no compile/link or binary artifact |
-| Windows Win32/I386 Release | `windows-2022`, VS 2022 generator `-A Win32`; MSVC 19.44.35230.0 | BLOCKED at CMake configure; no compile/link or binary artifact; PE architecture not verified |
+## Corrected run results
 
-The attempted desktop graphics selection was Skia renderer, software graphics
-surface, and SDL windowing on each platform. Linux CMake identified x86_64;
-macOS identified arm64. Windows used `-A Win32`, but configuration did not
-complete and no executable or DLL was produced. The CMake system's `AMD64`
-processor line describes its host environment and is not evidence of a Win32
-artifact. The desktop configurations do not select GLES; the Android GLES/Skia
-callers are not claimed as covered here.
+| Configuration | Job | Runner/toolchain | Result |
+| --- | --- | --- | --- |
+| Linux x86_64 Release | `141217084141` | ubuntu-22.04; canonical Docker image; CMake 3.25.2; GNU 7.5.0 | BLOCKED before compilation |
+| macOS ARM64 Release | `141217084166` | xcode-27 / macos27 arm64; Xcode 27.1; AppleClang 21.0.0.21000334; CMake 4.5.1; Ninja 1.13.2 | PASS |
+| Windows Win32/I386 Release | `141217083919` | windows-2022; VS 2022; CMake 3.31.6; MSVC 19.44.35230.0 | BLOCKED at post-build architecture validation |
 
-Because CMake failed before generation/build, `skia.cpp`, `gfx_Graphics.c`,
-and the selected software backend caller were not compiled. No source translation
-unit or changed `initSkia()` caller can be reported as compile/link validated.
-There are no resulting runtime artifacts or linker diagnostics. Full configure
-and toolchain logs from run 46210167576 are retained in this directory.
+Each runner passed exact source commit/tree assertions. All selected CMake
+configurations requested Skia, software surfaces, SDL, and Release; the
+successful macOS configure log records `GLES=OFF, Software=ON`. Desktop GLES
+coverage is not applicable to these configurations.
+
+Linux CMake configuration completed with x86_64, Skia, software, and SDL
+selection. Its first Ninja build target failed in `build-identity.py` because
+the container could use neither a Git worktree nor a `build-provenance.json`.
+The failure occurred before compiling `skia.cpp` or `gfx_Graphics.c`. This is a
+workflow setup issue, not a source compilation result.
+
+macOS compiled `TotalCrossVM/src/nm/ui/skia/skia.cpp` and
+`TotalCrossVM/src/nm/ui/gfx_Graphics.c`, then linked `Launcher` and
+`libtcvm.dylib`. Both outputs were identified as Mach-O arm64. Their byte sizes
+and SHA-256 values are in the machine-readable results. The uploaded GitHub
+artifact retains build identities, CMake cache, and logs, but did not include
+the raw executable/library files; the runner has expired. The hashes and
+architecture evidence remain preserved, and this target will not be rebuilt in
+this interval.
+
+Windows configured with `-A Win32`. MSBuild logs show both modified
+translation units, links to `Launcher.exe` and `tcvm.dll`, `Build succeeded`,
+and zero errors. The compiler tools were `HostX64\x86` and the link command
+used `/MACHINE:X86`. The job nevertheless exited 1 after its final cache-size
+check. It also reported that `validation-artifacts` already existed because an
+earlier step had created it. The cache-check output was redirected to `NUL`,
+and the failed job did not produce a build identity or upload `CMakeCache.txt`
+or PE files. Therefore the required `CMAKE_SIZEOF_VOID_P=4` and PE machine
+`0x014c` assertions are unverified; Windows is not a passing architecture
+validation.
+
+## Failure classification and limitations
+
+The first run, 46210167576, was blocked on all platforms by empty release-tag
+environment overrides masking the zlib-ng pin. The corrected workflow removed
+that defect and reused the verified prepared artifacts.
+
+In run 46221527311, Linux was a workflow build-provenance blocker; Windows was
+a post-build validation-wrapper failure after compilation/linking; neither
+produced a source compile or linker error. macOS passed. This one run did not
+preserve raw binary files in its uploads, even though macOS output identities
+and SHA-256 values were validated and retained. No follow-up run is authorized
+by this interval; no target is rebuilt and no repair loop is started.
+
+## Evidence
+
+Per-job IDs, statuses, source identity, dependency versions and hashes, output
+identities, artifact IDs/digests, and classifications are in
+`M6-boundary-c-workflow-results.json`. The corrected-run logs and source
+identity files are `M6-boundary-c-run-46221527311-*` in this evidence
+folder. The macOS `build-identities.json` records both validated ARM64 outputs.
+The Linux and Windows GitHub artifacts retain their diagnostic logs for the
+artifact retention period.
 
 ## Resume action
 
-The isolated workflow branch is `codex/m6-boundary-c-ci-validation`; its tested
-workflow revision is `0bfc9be48345b13f89609f9bf66de7910109348a`. On resume, change
-only that temporary workflow: export dependency release tags and repositories
-using the canonical non-empty override guard, and pass Docker release variables
-only when populated. Then rerun only the three requested hosted configurations
-from the same integration revision. Keep the clean integration branch unchanged.
-No further workflow was started after the 28-minute experiment cutoff, and
-Boundary D has not started.
+Review the exact Linux build-provenance requirement, the Windows post-build
+cache/PE validation, and the missing binary upload. Any additional hosted run
+requires explicit review and narrowly targeted authorization. Preserve the
+successful macOS evidence without rebuilding it. Keep the integration branch
+unchanged and do not begin Boundary D.

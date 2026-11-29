@@ -247,20 +247,34 @@ Pixel counts, samples, and capture hashes: `evidence/M6-api36-pixel-assertions.j
 
 ## Milestone 6 — Boundary C hosted non-Android compilation
 
+Initial attempt `46210167576` is retained in the detailed compatibility report:
+all three jobs stopped at CMake configuration because empty temporary-workflow
+release overrides masked the pinned zlib-ng version. The corrected workflow
+preflight passed and reused the same-revision dependency and bridge artifacts.
+
+Corrected workflow run: [46221527311](https://github.com/TotalCross/totalcross/actions/runs/46221527311),
+workflow head `739209aa00042c5524c761f3e454e8f4d25d849a`. Every runner verified
+integration revision `3a200e50cb9a2a49e7f95a68377a45cf938433f8` and tree
+`8408893fb78fc5f64afef04211aeda61d19228cf`.
+
 | Configuration | Expected coverage | Status |
 | --- | --- | --- |
-| Canonical dependency preparation | Pinned depot-tools, target Skia prebuilts, generated native bridges | PASS |
-| Linux x86_64 Release | Canonical Linux Docker image; Skia + software surface + SDL; compile/link | BLOCKED before compile |
-| macOS ARM64 Release | xcode-27; Skia + software surface + SDL; compile/link | BLOCKED before compile |
-| Windows Win32/I386 Release | VS 2022 `-A Win32`; Skia + software surface + SDL; PE checks | BLOCKED before compile |
-| `skia.cpp` and software graphics translation unit | Compile and link revised `initSkia()` return contract | NOT_RUN |
-| Desktop GLES/Skia path | Applicable backend coverage | NOT_APPLICABLE; desktop configs select SDL/software, not GLES |
-| Windows library/executable PE architecture | Confirm Win32/I386 artifacts | NOT_RUN; no artifacts produced |
+| Linux x86_64 Release | Skia + software + SDL; compile/link | BLOCKED before compilation: container build identity lacked a usable Git worktree and `build-provenance.json` |
+| macOS ARM64 Release | Skia + software + SDL; compile/link and Mach-O architecture/hash | PASS |
+| Windows Win32/I386 Release | Skia + software + SDL; compile/link, pointer size, PE machine `0x014c` | BLOCKED after build/link: post-build check exited 1; pointer-size and PE header assertions were not retained |
+| `skia.cpp` and `gfx_Graphics.c` | Compile/link of revised shared contract | PASS on macOS; compiled and linked per Windows build log; NOT_RUN on Linux |
+| Desktop GLES/Skia | Applicable backend coverage | NOT_APPLICABLE; selected desktop configurations use software surfaces |
+| Actual Windows PE output identity | Confirm I386 image and 32-bit pointer size | NOT_RUN; no PE files or cache were included in the failed-step artifact |
+| Raw binary preservation | Retain outputs from successful platform | BLOCKED; macOS hashes/architectures are recorded, but raw binaries were not uploaded |
 
-All three jobs stopped at CMake `AutoFetchZlibNg.cmake:27` because the temporary
-workflow exported empty release-tag variables. The prepared dependency artifact
-and pinned `deps.yml` contain zlib-ng `2.1.6-r3`; this is a workflow setup
-blocker, not a source compile result. Run IDs, job IDs, logs, Skia versions, and
-exact source identity are in `evidence/M6-boundary-c-workflow-results.json` and
-`evidence/M6-boundary-c-nonandroid-compatibility.md`. No further run was started
-after the experiment cutoff.
+The macOS runner compiled `skia.cpp` and `gfx_Graphics.c`, linked `Launcher`
+and `libtcvm.dylib`, and verified both outputs as Mach-O arm64. Windows logs
+show the same source translation units, successful `Launcher.exe` and
+`tcvm.dll` links, `Build succeeded`, and zero errors; its final architecture
+validation did not complete. Run/job IDs, toolchains, dependency hashes, output
+hashes, failure classifications, and evidence artifact digests are in
+`evidence/M6-boundary-c-workflow-results.json` and
+`evidence/M6-boundary-c-nonandroid-compatibility.md`.
+
+No further workflow was dispatched after these blockers. Boundary C remains
+incomplete; do not begin Boundary D.

@@ -1,0 +1,57 @@
+{
+  "target": "macos-arm64",
+  "runner_os": "macOS",
+  "runner_image": "macos27",
+  "runner_image_version": "20261123.0387.2",
+  "runner_arch": "arm64",
+  "workflow_run": "46221527311",
+  "source_revision": "3a200e50cb9a2a49e7f95a68377a45cf938433f8",
+  "source_tree": "8408893fb78fc5f64afef04211aeda61d19228cf",
+  "renderer": "Skia",
+  "graphics_surface": "software",
+  "windowing": "SDL",
+  "gles_backend": "not selected by the desktop configuration",
+  "build_type": "Release",
+  "target_platform": "macos",
+  "target_arch": "arm64",
+  "compiler_identification": [
+    "-- The C compiler identification is AppleClang 21.0.0.21000334",
+    "-- The CXX compiler identification is AppleClang 21.0.0.21000334"
+  ],
+  "skia_dependency": {
+    "asset": "libskia-macos-arm64.a",
+    "dependency": "skia",
+    "marker_path": "skia/local/out/Release/macos/arm64/.totalcross-artifact.json",
+    "release_tag": "skia-158dc9d7-r8",
+    "repository": "TotalCross/totalcross-depot-tools",
+    "schema": 1,
+    "sha256": "f2a6158c3df3eb00fc115a14d727f9000b2bd738f031ed06b6c62179a6135238"
+  },
+  "zlib_ng_dependency": {
+    "asset": "zlib-ng-macos-arm64.tar.gz",
+    "dependency": "zlib-ng",
+    "marker_path": "zlib-ng/local/macos/arm64/.totalcross-artifact.json",
+    "release_tag": "zlib-ng-2.1.6-r3",
+    "repository": "TotalCross/totalcross-depot-tools",
+    "schema": 1,
+    "sha256": "5136c28c013160b8a80ac202b37e4ffb1f9a2a4c5e41c98df7d8bcc06f168e86"
+  },
+  "translation_units": [
+    "/Users/runner/work/totalcross/totalcross/TotalCrossVM/src/nm/ui/gfx_Graphics.c",
+    "/Users/runner/work/totalcross/totalcross/TotalCrossVM/src/nm/ui/skia/skia.cpp"
+  ],
+  "artifacts": [
+    {
+      "path": "build/Launcher",
+      "bytes": 50728,
+      "sha256": "029d4fe277db16a484c3d346013d8d88eaff59124353998b7e2475573c3fc5cc",
+      "file_description": "build/Launcher: Mach-O 64-bit executable arm64"
+    },
+    {
+      "path": "build/libtcvm.dylib",
+      "bytes": 11276048,
+      "sha256": "627c65b1458e8fd7c7e3dc385c39f40072fd8cfa5cf6be20025f64bcf4ce2882",
+      "file_description": "build/libtcvm.dylib: Mach-O 64-bit dynamically linked shared library arm64"
+    }
+  ]
+}

@@ -122,3 +122,16 @@ compilation by empty release-tag variables in the temporary workflow. See
 `M6-boundary-c-workflow-results.json`. Full CMake/toolchain logs and source
 identity are `M6-boundary-c-*.log` and `M6-boundary-c-source-identity.txt`.
 No compile/link result or Windows PE artifact was produced.
+
+
+M6 Boundary C corrected workflow run 46221527311 used integration revision
+`3a200e50cb9a2a49e7f95a68377a45cf938433f8` and tree
+`8408893fb78fc5f64afef04211aeda61d19228cf`. macOS ARM64 passed compilation,
+linking, and Mach-O identity checks; Linux stopped before compilation at the
+container build-identity step; Windows compiled/linked but failed its final
+architecture validation. See `M6-boundary-c-nonandroid-compatibility.md`,
+`M6-boundary-c-workflow-results.json`, and the committed
+`M6-boundary-c-run-46221527311-*` evidence; full build logs are stored as
+`.log.gz` and their original-byte hashes are recorded in the JSON index. Raw
+macOS binaries were not included in the uploaded artifact. Boundary C remains
+incomplete.

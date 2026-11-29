@@ -55,47 +55,50 @@
     {
       "name": "Linux x86_64",
       "status": "BLOCKED",
-      "run_id": 46210167576,
-      "job_id": 141182076496,
-      "runner": "ubuntu-22.04 + totalcross/linux-amd64:v1.0.7",
-      "toolchain": "GNU 7.5.0 in canonical container",
-      "cmake_configuration": "Release; Skia; software surface; SDL; x86_64",
-      "result": "CMake configure stopped in AutoFetchZlibNg.cmake before compile/link. No binary produced."
+      "run_id": 46221527311,
+      "job_id": 141217084141,
+      "stage": "build identity before compilation",
+      "result": "CMake configure passed; first build target stopped because container could not establish source identity from Git or build-provenance.json."
     },
     {
       "name": "macOS ARM64",
-      "status": "BLOCKED",
-      "run_id": 46210167576,
-      "job_id": 141182076501,
-      "runner": "xcode-27",
-      "toolchain": "AppleClang 21.0.0.21000334; Ninja",
-      "cmake_configuration": "Release; arm64; Skia; software surface; SDL",
-      "result": "CMake configure stopped in AutoFetchZlibNg.cmake before compile/link. No binary produced."
+      "status": "PASS",
+      "run_id": 46221527311,
+      "job_id": 141217084166,
+      "result": "Release compile/link and architecture/hash validation passed for skia.cpp, gfx_Graphics.c, Launcher, and libtcvm.dylib."
     },
     {
       "name": "Windows Win32/I386",
       "status": "BLOCKED",
-      "run_id": 46210167576,
-      "job_id": 141182076474,
-      "runner": "windows-2022",
-      "toolchain": "Visual Studio 17 2022; MSVC 19.44.35230.0",
-      "cmake_configuration": "Release; -A Win32; Skia; software surface; SDL",
-      "result": "CMake configure stopped in AutoFetchZlibNg.cmake before compile/link. No binary produced; target architecture was not verified from artifacts."
+      "run_id": 46221527311,
+      "job_id": 141217083919,
+      "stage": "post-build architecture check",
+      "result": "Compilation/linking succeeded in MSBuild, but required pointer-size/PE-header evidence was not produced; the job step exited 1."
     }
   ],
   "coverage": {
-    "skia_translation_unit": "NOT_RUN; configure failed before compilation",
-    "software_backend_initSkia_caller": "NOT_RUN; configure failed before compilation",
-    "desktop_gles_skia": "NOT_APPLICABLE; requested desktop configurations select SDL plus software surface, not GLES",
-    "windows_pe_architecture": "NOT_RUN; no executable/library artifacts"
+    "skia_translation_unit": "PASS macOS ARM64 and Windows Win32 compile logs; NOT_RUN Linux (build-identity setup blocked before compile)",
+    "software_backend_initSkia_caller": "PASS macOS ARM64 and Windows Win32 compile/link evidence for gfx_Graphics.c; NOT_RUN Linux",
+    "desktop_gles_skia": "NOT_APPLICABLE; selected configurations use SDL plus software surface and CMake reports GLES=OFF",
+    "windows_pe_architecture": "BLOCKED; no PE identity output; linker used /MACHINE:X86 but required 0x014c file-header and pointer-size checks were not recorded",
+    "macos_arm64_output_architecture": "PASS; both recorded files report Mach-O arm64",
+    "linux_x86_64_output_architecture": "NOT_RUN; no binary produced"
   },
   "failure_classification": {
-    "category": "temporary workflow configuration failure",
-    "not_evidence_of": "integration-source defect, master regression, compiler/linker failure, or hosted runner failure",
-    "evidence": "CI job env explicitly exposed empty ZLIB_NG_RELEASE_TAG; AutoFetchZlibNg treats the defined-but-empty environment value as authoritative. The prepared manifest and deps.yml pin zlib-ng-2.1.6-r3."
+    "category": "temporary workflow setup/validation defects; no source compile/link failure observed",
+    "issues": [
+      "Initial run 46210167576 exported empty dependency overrides and masked the zlib-ng pin; corrected in the temporary workflow.",
+      "Corrected run Linux build target lacked build-provenance.json and could not use the Git worktree from the container; it stopped before compilation.",
+      "Corrected run Windows build/link succeeded, but the post-build cache-size guard returned failure; the batch step also emitted a non-idempotent mkdir message and suppressed guard output, leaving pointer-size/PE validation unproven."
+    ],
+    "integration_source_regression": "not observed; macOS compiled and linked changed shared Skia/backend units, Windows compile/link logs also succeeded",
+    "hosted_runner_failure": "not indicated"
   },
   "diagnostic": "CMake Error at deps/totalcross-depot-tools/zlib-ng/cmake/AutoFetchZlibNg.cmake:27: No zlib-ng release is pinned in deps.yml. Set ZLIB_NG_RELEASE_TAG for an explicit release handoff.",
-  "resulting_build_artifacts": [],
+  "resulting_build_artifacts": [
+    "macOS output artifact identities and hashes are recorded in corrected_workflow_run.jobs.macos-arm64.output_artifacts; raw binaries were not included in uploaded artifact 15294013099.",
+    "Linux and Windows produced no validated output artifact identity or retained runtime/library binary."
+  ],
   "workflow_attempts": [
     {
       "run_id": 46209531079,
@@ -148,6 +151,18 @@
         "macos": 141182076501
       },
       "cause": "All platforms reached CMake but stopped before compilation because the temporary workflow set empty dependency release-tag environment variables."
+    },
+    {
+      "run_id": 46221527311,
+      "head_sha": "739209aa00042c5524c761f3e454e8f4d25d849a",
+      "status": "FAIL",
+      "url": "https://github.com/TotalCross/totalcross/actions/runs/46221527311",
+      "platform_jobs": {
+        "windows": 141217083919,
+        "linux": 141217084141,
+        "macos": 141217084166
+      },
+      "cause": "Single corrected workflow run reused exact-source dependencies and bridges. macOS passed. Linux stopped before compilation at build identity; Windows compilation/linking completed but post-build architecture validation failed. See corrected_workflow_run."
     }
   ],
   "artifact_log_sha256": {
@@ -158,5 +173,171 @@
     "windows_toolchain": "f6e81c2559f3ce00c5fdad01d7b226c301f5d6b07ee04f65db6dbfdc1cc5970b",
     "source_identity": "b7117c7b2121b21fa9f6ff42e66600fdb53982f77b96d65555b9803e900dcd83"
   },
-  "next_action": "On an explicitly resumed Boundary C interval, update only the isolated temporary workflow to use canonical conditional non-empty dependency overrides (and pass release variables into Docker only when populated), then run the three target jobs from the same exact integration SHA. Do not modify the integration branch."
+  "next_action": "Boundary C is paused after its single corrected workflow run. Do not dispatch another run in this interval or begin Boundary D. Review the Linux provenance setup, Windows post-build guard, and missing binary artifact upload. Any targeted follow-up requires explicit review/authorization; preserve the passing macOS evidence and avoid rebuilding that target.",
+  "preflight_validation": {
+    "workflow_yaml": "PASS (Ruby Psych parse; three target matrix entries)",
+    "embedded_bash": "PASS (8 scripts, including nested Docker shell)",
+    "embedded_python": "PASS (all workflow heredocs compiled)",
+    "windows_cmd_review": "PASS before dispatch (Win32 command, Release config, and paths reviewed)",
+    "artifact_extraction": "PASS (reused 79,958,068-byte dependency artifact extracted to expected TotalCrossVM path)",
+    "prepared_manifest": "PASS (75 entries; zlib-ng and three target Skia assets verified)",
+    "source_identity_assertions": "PASS on all three runners for the requested commit and tree",
+    "override_unset": "PASS (all 10 release/repository variables omitted from Docker args; pins retained)",
+    "override_nonempty": "PASS (all 10 values exported and conditionally forwarded)",
+    "repository_pin_fallback": "PASS (zlib-ng-2.1.6-r3 and skia-158dc9d7-r8 observed by prepare-native-dependencies.sh --dry-run)",
+    "nonempty_override_handoff": "PASS (synthetic zlib/Skia values observed by --dry-run)",
+    "header_and_diff_checks": "PASS",
+    "local_native_builds": "NOT_RUN (hosted-only requirement)"
+  },
+  "reused_prepared_artifacts": {
+    "source_workflow_run_id": 46210167576,
+    "source_revision": "3a200e50cb9a2a49e7f95a68377a45cf938433f8",
+    "source_tree": "8408893fb78fc5f64afef04211aeda61d19228cf",
+    "dependencies_artifact": {
+      "id": 15289146736,
+      "name": "m6-native-dependencies",
+      "size_bytes": 79958068,
+      "github_digest": "sha256:1f3b8c9ab1d0330e1c9fe9d46c5d8bb0cb71517abeb176cbad549b152e55a001",
+      "downloaded_tar_sha256": "5e2bdf0dffbf9a11c13adf5ad4fb85c026434b1576df44923fb79fcd257a2e84",
+      "depot_tools_revision": "0fd3c98727c87a441bc9c8d2c8dd2b731ef0861a",
+      "manifest_entries": 75
+    },
+    "generated_bridges_artifact": {
+      "id": 15289626047,
+      "name": "m6-native-bridges",
+      "size_bytes": 24840,
+      "github_digest": "sha256:6bc9487eff617cc72365fae611707e0c69a901d046a09dd39f607211ad417452"
+    },
+    "reused_without_rebuilding_dependencies_or_bridges": true
+  },
+  "corrected_workflow_run": {
+    "run_id": 46221527311,
+    "url": "https://github.com/TotalCross/totalcross/actions/runs/46221527311",
+    "workflow_head": "739209aa00042c5524c761f3e454e8f4d25d849a",
+    "created_at_utc": "2026-11-29T03:41:49Z",
+    "status": "completed",
+    "conclusion": "failure",
+    "integration_revision": "3a200e50cb9a2a49e7f95a68377a45cf938433f8",
+    "integration_tree": "8408893fb78fc5f64afef04211aeda61d19228cf",
+    "jobs": {
+      "linux-x86_64": {
+        "job_id": 141217084141,
+        "runner": "ubuntu-22.04 + totalcross/linux-amd64:v1.0.7",
+        "toolchain": "CMake 3.25.2; GNU 7.5.0-3ubuntu1~18.04",
+        "configuration": "Release; Skia; software surface; SDL; x86_64",
+        "job_result": "FAIL",
+        "status": "BLOCKED",
+        "stage": "build identity, before compilation",
+        "diagnostic": "CMake configure completed; first Ninja target failed because the container build-identity script found neither a usable Git worktree nor build-provenance.json. No source translation unit compiled or linked.",
+        "artifact": {
+          "id": 15293464569,
+          "name": "m6-linux-x86_64",
+          "size_bytes": 2001,
+          "github_digest": "sha256:9adeec43da00439659db33eff9c0ccc71cb678955790d66e1ef326d99bf70115",
+          "binary_outputs": false
+        },
+        "url": "https://github.com/TotalCross/totalcross/actions/runs/46221527311/job/141217084141"
+      },
+      "macos-arm64": {
+        "job_id": 141217084166,
+        "runner": "xcode-27; image macos27 / 20261123.0387.2; arm64",
+        "toolchain": "Xcode 27.1; AppleClang 21.0.0.21000334; CMake 4.5.1; Ninja 1.13.2",
+        "configuration": "Release; Skia; software surface; SDL; arm64",
+        "job_result": "PASS",
+        "status": "PASS",
+        "compiled_translation_units": [
+          "TotalCrossVM/src/nm/ui/skia/skia.cpp",
+          "TotalCrossVM/src/nm/ui/gfx_Graphics.c"
+        ],
+        "link_result": "PASS; tcvm.dylib and Launcher linked",
+        "renderer": "Skia",
+        "gles": "OFF",
+        "skia_dependency": {
+          "release_tag": "skia-158dc9d7-r8",
+          "asset": "libskia-macos-arm64.a",
+          "sha256": "f2a6158c3df3eb00fc115a14d727f9000b2bd738f031ed06b6c62179a6135238"
+        },
+        "zlib_ng_dependency": {
+          "release_tag": "zlib-ng-2.1.6-r3",
+          "asset": "zlib-ng-macos-arm64.tar.gz",
+          "sha256": "5136c28c013160b8a80ac202b37e4ffb1f9a2a4c5e41c98df7d8bcc06f168e86"
+        },
+        "output_artifacts": [
+          {
+            "path": "build/Launcher",
+            "bytes": 50728,
+            "format": "Mach-O 64-bit executable arm64",
+            "sha256": "029d4fe277db16a484c3d346013d8d88eaff59124353998b7e2475573c3fc5cc"
+          },
+          {
+            "path": "build/libtcvm.dylib",
+            "bytes": 11276048,
+            "format": "Mach-O 64-bit dynamically linked shared library arm64",
+            "sha256": "627c65b1458e8fd7c7e3dc385c39f40072fd8cfa5cf6be20025f64bcf4ce2882"
+          }
+        ],
+        "artifact": {
+          "id": 15294013099,
+          "name": "m6-macos-arm64",
+          "size_bytes": 14293,
+          "github_digest": "sha256:a2f6670f6beaa738e3bce39a0e294156e6179d256351e66fce550d7018c50fa0",
+          "contains_binary_files": false,
+          "contains_build_identity_and_logs": true
+        },
+        "diagnostics": "Build and link passed. Linker warned about duplicate C++/libpng/zlib libraries; no failure resulted.",
+        "url": "https://github.com/TotalCross/totalcross/actions/runs/46221527311/job/141217084166"
+      },
+      "windows-win32": {
+        "job_id": 141217083919,
+        "runner": "windows-2022; Visual Studio 17 2022",
+        "toolchain": "CMake 3.31.6; MSVC 19.44.35230.0; HostX64\\x86 compiler tools",
+        "configuration": "Release; -A Win32; Skia; software surface; SDL",
+        "job_result": "FAIL",
+        "status": "BLOCKED",
+        "stage": "post-build Win32 architecture validation",
+        "compiled_translation_units": [
+          "TotalCrossVM/src/nm/ui/skia/skia.cpp",
+          "TotalCrossVM/src/nm/ui/gfx_Graphics.c"
+        ],
+        "link_result": "PASS in build log; Launcher.exe and tcvm.dll linked; 0 errors",
+        "architecture_evidence": "Build command selected -A Win32 and linker lines contain /MACHINE:X86, but the required PE header 0x014c and CMake pointer-size check did not complete successfully. No binary identity record was produced.",
+        "diagnostic": "The build step exited 1 after reporting that validation-artifacts already existed (the preceding source-identity step created it). The post-build findstr output is redirected to NUL, so the exact failed condition is not captured. No source compile or linker failure is indicated.",
+        "artifact": {
+          "id": 15293832399,
+          "name": "m6-windows-win32",
+          "size_bytes": 15498,
+          "github_digest": "sha256:794913fb9b60bd585600abc870045f519d65c3fe209f7f73b33495f1c69a8cd0",
+          "binary_outputs": false
+        },
+        "url": "https://github.com/TotalCross/totalcross/actions/runs/46221527311/job/141217083919"
+      }
+    },
+    "desktop_gles": "NOT_APPLICABLE; all requested configurations selected SDL plus software graphics",
+    "raw_build_binaries_uploaded": false,
+    "no_further_workflow_dispatch_in_interval": true
+  },
+  "corrected_run_evidence_files_sha256": {
+    "linux_build_log": "6534142994b2946004e2188efb7bfe2d48c793b9a8d13e96406db5ad7a9c2317",
+    "linux_source_identity": "35fe541e8f1684fbd225069ea7f955e5044696afc8c55ffb3f5d43c64061ab08",
+    "macos_build_identity": "7c028f8434092b4ebfa7693aa89239d12f7c4a7c0dada1ffe7129e4853a5540b",
+    "macos_configure_log": "d7f9ef1f18785017343f3103f187cddf75e73f721fb7eeebaf0d7b22b91e66a3",
+    "macos_toolchain_log": "c7760d5a36cb8b5455afae3582bf3e8e8a99e88da9c81eadd5184c8ae100e215",
+    "macos_build_log": "8f1db6da632652112cb0d723cbfe18b847bc64f4408dc9bca2ea5fb3fcc64155",
+    "macos_source_identity": "35fe541e8f1684fbd225069ea7f955e5044696afc8c55ffb3f5d43c64061ab08",
+    "windows_configure_log": "6463f0533876b93a012ff2d4c55265a2f0477ce93067f6a35861177e91cd2e8f",
+    "windows_toolchain_log": "f6e81c2559f3ce00c5fdad01d7b226c301f5d6b07ee04f65db6dbfdc1cc5970b",
+    "windows_build_log": "abd0d3eb0a919593b41dfc05d77671d2cfd727b33af4f2214bf2123e8ec7c229",
+    "windows_source_identity": "35fe541e8f1684fbd225069ea7f955e5044696afc8c55ffb3f5d43c64061ab08",
+    "windows_failure_summary": "78765e031528a77136f346721271a2ebc9fc9abdb388a16377ac2f23c45c5ded"
+  },
+  "corrected_run_uncompressed_build_log_sha256": {
+    "M6-boundary-c-run-46221527311-linux-build.log": "6534142994b2946004e2188efb7bfe2d48c793b9a8d13e96406db5ad7a9c2317",
+    "M6-boundary-c-run-46221527311-macos-build.log": "8f1db6da632652112cb0d723cbfe18b847bc64f4408dc9bca2ea5fb3fcc64155",
+    "M6-boundary-c-run-46221527311-windows-build.log": "abd0d3eb0a919593b41dfc05d77671d2cfd727b33af4f2214bf2123e8ec7c229"
+  },
+  "corrected_run_compressed_build_log_sha256": {
+    "M6-boundary-c-run-46221527311-linux-build.log.gz": "52f9ee5dac73d83908087ef594753b775f2189c9881e06a259ae59a011f28fe5",
+    "M6-boundary-c-run-46221527311-macos-build.log.gz": "b473825060c7966abc5677c23edc638312f32186ef4034187f84771879947005",
+    "M6-boundary-c-run-46221527311-windows-build.log.gz": "731e2ad23f2f55c2e7857fc1a1dc66dec021bb367504abea5548f14308a6498f"
+  }
 }

@@ -7,15 +7,15 @@ SPDX-License-Identifier: LGPL-2.1-only
 
 ## Current milestone
 
-Milestone 6 Boundary C is paused at a hosted workflow configuration blocker.
-The exact integration revision was prepared on hosted CI, but Linux x86_64,
-macOS ARM64, and Windows Win32 all stopped during CMake configuration before
-compilation or linking. Empty dependency-release environment overrides in the
-temporary validation workflow masked the pinned zlib-ng release. No production
-source change was made; the clean integration branch remains unchanged. See
+Milestone 6 Boundary C is paused after one corrected hosted run. macOS ARM64
+passed compile/link and output architecture/hash checks. Linux x86_64 stopped
+before compilation because the Docker build-identity step had no usable Git
+worktree or provenance manifest. Windows Win32 compilation/linking succeeded,
+but the post-build architecture check failed and produced no PE identity.
+No production source changed. The integration branch remains unchanged; do not
+start another workflow or Boundary D in this interval. See
 `evidence/M6-boundary-c-nonandroid-compatibility.md` and
-`evidence/M6-boundary-c-workflow-results.json`. Preserve the current runs and
-wait before resuming Boundary C; do not begin Boundary D.
+`evidence/M6-boundary-c-workflow-results.json`.
 
 ## Completed sub-milestones
 
@@ -274,3 +274,18 @@ indexed in `evidence/M6-boundary-c-workflow-results.json`. The temporary branch
 remains separate from the clean integration branch. Resume by correcting its
 conditional dependency override handling, then rerun only these three hosted
 targets.
+
+
+## M6 Boundary C resumed run
+
+The corrected workflow at `codex/m6-boundary-c-ci-validation` commit
+`739209aa00042c5524c761f3e454e8f4d25d849a` ran once as
+46221527311 against integration commit
+`3a200e50cb9a2a49e7f95a68377a45cf938433f8` / tree
+`8408893fb78fc5f64afef04211aeda61d19228cf`. It reused the verified dependency
+and bridge artifacts from run 46210167576. macOS passed. Linux was blocked at
+build identity before compile; Windows built and linked but its post-build
+architecture check did not pass. No binary output was uploaded, though macOS
+artifact identity/hash evidence was. Preserve all completed evidence; any
+additional run requires review. Boundary C remains incomplete and Boundary D
+has not started.

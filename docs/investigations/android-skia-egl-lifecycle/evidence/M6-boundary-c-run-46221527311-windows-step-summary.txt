@@ -1,0 +1,14 @@
+Run 46221527311, job 141217083919, Windows Win32.
+The job verified the requested integration commit/tree and selected the Win32
+Visual Studio target. The MSBuild log records compilation of skia.cpp and
+gfx_Graphics.c, links to Launcher.exe and tcvm.dll, “Build succeeded,” and
+zero errors. Compiler/linker paths target x86; the link command uses
+/MACHINE:X86.
+
+The Windows build step nevertheless exited 1. Its output reported that
+validation-artifacts already existed; an earlier workflow step had created
+that directory. The final CMake pointer-size findstr check redirected output
+to NUL. The failed job did not upload CMakeCache.txt, PE files, or a build
+identity. Therefore the exact failed guard result, 32-bit pointer size, PE
+machine 0x014c, and binary hashes remain unverified. This is a workflow
+validation failure after compilation/linking, not a reported compiler error.

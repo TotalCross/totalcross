@@ -1,0 +1,48 @@
+-- Selecting Windows SDK version 10.0.26100.0 to target Windows 10.0.20348.
+-- The C compiler identification is MSVC 19.44.35230.0
+-- The CXX compiler identification is MSVC 19.44.35230.0
+-- Detecting C compiler ABI info
+-- Detecting C compiler ABI info - done
+-- Check for working C compiler: C:/Program Files/Microsoft Visual Studio/2022/Enterprise/VC/Tools/MSVC/14.44.35207/bin/Hostx64/x86/cl.exe - skipped
+-- Detecting C compile features
+-- Detecting C compile features - done
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: C:/Program Files/Microsoft Visual Studio/2022/Enterprise/VC/Tools/MSVC/14.44.35207/bin/Hostx64/x86/cl.exe - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- TotalCross target OS: windows
+-- TotalCross CMake system: Windows
+-- TotalCross generator: Visual Studio 17 2022
+-- TotalCross processor: AMD64
+-- TotalCross graphics: GLES=OFF, Software=ON
+-- TotalCross renderer: Skia=ON, Legacy=OFF
+-- TotalCross windowing: SDL=ON, Native=OFF
+-- Found AxTLS: D:/a/totalcross/totalcross/TotalCrossVM/deps/totalcross-depot-tools/axtls/local/windows/x86/include
+-- Found QRCodeGen: D:/a/totalcross/totalcross/TotalCrossVM/deps/totalcross-depot-tools/qrcodegen/local/windows/x86/include
+-- Found MINIZIP: D:/a/totalcross/totalcross/TotalCrossVM/deps/totalcross-depot-tools/minizip-ng/local/windows/x86/include
+-- Found JPEG: D:/a/totalcross/totalcross/TotalCrossVM/deps/totalcross-depot-tools/libjpeg-turbo/local/windows/x86/include
+-- Found SQLite3: D:/a/totalcross/totalcross/TotalCrossVM/deps/totalcross-depot-tools/sqlite3/local/sqlite3-see-3.32.3-r1-af2da63154a2/windows/x86/include
+-- Found MbedTLS: D:/a/totalcross/totalcross/TotalCrossVM/deps/totalcross-depot-tools/mbedtls/local/windows/x86/include
+CMake Warning (dev) at deps/totalcross-depot-tools/libpng/cmake/FindPNG.cmake:102 (find_package):
+  Policy CMP0074 is not set: find_package uses <PackageName>_ROOT variables.
+  Run "cmake --help-policy CMP0074" for policy details.  Use the cmake_policy
+  command to set the policy and suppress this warning.
+
+  CMake variable ZLIB_ROOT is set to:
+
+    D:/a/totalcross/totalcross/TotalCrossVM/deps/totalcross-depot-tools/zlib-ng/local/windows/x86
+
+  For compatibility, CMake is ignoring the variable.
+Call Stack (most recent call first):
+  third_party/CMakeLists.txt:56 (find_package)
+This warning is for project developers.  Use -Wno-dev to suppress it.
+
+-- Found PNG: D:/a/totalcross/totalcross/TotalCrossVM/deps/totalcross-depot-tools/libpng/local/windows/x86/include
+-- Found SDL2: D:/a/totalcross/totalcross/TotalCrossVM/deps/totalcross-depot-tools/sdl2/local/windows/x86/include/SDL2/SDL.h
+-- Found depot sdl2: D:/a/totalcross/totalcross/TotalCrossVM/deps/totalcross-depot-tools/sdl2/local/windows/x86
+-- Found Skia: D:/a/totalcross/totalcross/TotalCrossVM/deps/totalcross-depot-tools/skia/local/out/Release/windows/x86/libskia.lib
+-- Found ZLIB: D:/a/totalcross/totalcross/TotalCrossVM/deps/totalcross-depot-tools/zlib-ng/local/windows/x86/include
+-- Configuring done (13.9s)
+-- Generating done (0.1s)
+-- Build files have been written to: D:/a/totalcross/totalcross/build
