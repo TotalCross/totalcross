@@ -302,3 +302,46 @@ API 29 remains a compatibility control. No M5 result changes the independent
 missing TCUI image resources or full-harness ADB Back timeout; neither was
 investigated or fixed. The shared non-Android initSkia return-contract path
 still needs relevant compilation coverage in final PR review.
+
+## Milestone 6 final integration review
+
+Boundary C is closed as **INCOMPLETE**, not as a desktop compatibility pass.
+Hosted run 46221527311 built and linked the selected Skia/software/SDL
+configuration on macOS ARM64 and verified Mach-O ARM64 outputs. The same run
+compiled and linked the Win32 build, but did not preserve the PE binary or
+complete its pointer-size and PE-machine assertions. Linux x86_64 stopped
+before compiling source at the build-identity step. A focused follow-up,
+46226270443, failed in temporary workflow source packaging before either
+target started. The CI log did not name the path that failed the clean-source
+assertion. A Python bytecode-cache side effect is only a hypothesis, not a
+confirmed file-level finding. Desktop GLES was not part of the selected
+software-surface configurations.
+
+The clean integration branch was reviewed against refreshed `origin/master`
+`6beef491f28c63aa364d3661dd5c37ccff01fb0d`. Its HEAD is
+`3a200e50cb9a2a49e7f95a68377a45cf938433f8` and tree is
+`8408893fb78fc5f64afef04211aeda61d19228cf`. The branch has four logical
+commits and ten changed VM files. The production changes and permanent tests
+match the validated investigation correction; the branch has no temporary
+workflow changes, diagnostic artifacts, or investigation-only sources. No
+material defect was found. Boundary D made no production changes and ran no
+builds or tests.
+
+The accepted Android evidence has three distinct scopes. M5's default-off
+runtime passed the focused permission and pixel-rendering matrix on APIs 29,
+30, 35, and 36 without the original crash. Diagnostic event logs directly
+confirmed five ordered replacements on API 30 and a natural Settings-return
+replacement on API 36. Default-off runs rendered correctly but did not establish
+EGL destroy/create on any API. The clean integration runtime was separately
+built and exercised on API 36: grant-in-place returned both apps to live
+processes and the marker filesystem assertion passed, but exact-customer
+filesystem proof, new-image interaction, graceful termination, and direct
+default-off EGL replacement remained blocked or unrun. See the M5 summary and
+M6 Boundary B records for their exact per-case outcomes.
+
+The missing `floatingFrg.png` and `outlined_edit.png` Android UI resources
+remain an independent packaging issue handled only by a disposable TCUI
+overlay during earlier validation. The ADB Back timeout remains a separate
+test-harness limitation. Neither was corrected. The proposed issue updates,
+final PR description, and workflow scope are prepared under `drafts/`; none
+was submitted remotely.
