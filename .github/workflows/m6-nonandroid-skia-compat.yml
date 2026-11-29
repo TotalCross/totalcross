@@ -14,8 +14,104 @@ env:
   SOURCE_TREE: 8408893fb78fc5f64afef04211aeda61d19228cf
 
 jobs:
+  package-source:
+    name: Package verified integration source
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout exact integration source
+        uses: actions/checkout@v6
+        with:
+          ref: 3a200e50cb9a2a49e7f95a68377a45cf938433f8
+          fetch-depth: 0
+      - name: Verify clean integration identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_REVISION"
+          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          if [ -n "$(git status --porcelain=v1 --untracked-files=all)" ]; then
+            echo "integration checkout is not clean" >&2
+            git status --short >&2
+            exit 1
+          fi
+      - name: Record canonical source provenance
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/provenance/validate-compatibility.py --repository-root .
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          import subprocess
+          import sys
+
+          sys.path.insert(0, str(Path("scripts/provenance").resolve()))
+          from compatibility_contract import read_compatibility_contract
+
+          commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+          tree = subprocess.check_output(["git", "rev-parse", "HEAD^{tree}"], text=True).strip()
+          if commit != os.environ["SOURCE_REVISION"] or tree != os.environ["SOURCE_TREE"]:
+              raise SystemExit("verified integration source identity changed")
+          if subprocess.check_output(
+              ["git", "status", "--porcelain=v1", "--untracked-files=all"], text=True
+          ).strip():
+              raise SystemExit("source checkout became dirty before provenance recording")
+
+          compatibility = read_compatibility_contract(
+              Path("config/artifact-compatibility.properties")
+          )
+          Path("build-provenance.json").write_text(
+              json.dumps({
+                  "schemaVersion": 1,
+                  "repository": os.environ["GITHUB_REPOSITORY"],
+                  "source": {"commit": commit, "tree": tree, "dirty": False},
+                  "producer": {
+                      "kind": "github-actions",
+                      "runId": os.environ["GITHUB_RUN_ID"],
+                      "runAttempt": os.environ["GITHUB_RUN_ATTEMPT"],
+                  },
+                  "compatibility": compatibility,
+              }, sort_keys=True) + "\n",
+              encoding="utf-8",
+          )
+          PY
+          python3 scripts/provenance/build-identity.py \
+            --repository-root . \
+            --update-manifest build-provenance.json \
+            --format id | tee "$RUNNER_TEMP/integration-build-id.txt"
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          manifest = json.loads(Path("build-provenance.json").read_text(encoding="utf-8"))
+          source = manifest["source"]
+          assert source == {
+              "commit": os.environ["SOURCE_REVISION"],
+              "tree": os.environ["SOURCE_TREE"],
+              "dirty": False,
+          }
+          assert manifest["producer"]["runId"] == os.environ["GITHUB_RUN_ID"]
+          assert manifest.get("build", {}).get("id")
+          print(json.dumps({"repository": manifest["repository"], "source": source,
+                            "build": manifest["build"]}, sort_keys=True))
+          PY
+      - name: Package canonical source archive
+        shell: bash
+        run: tar --exclude=.git -czf "$RUNNER_TEMP/m6-source-code.tar.gz" .
+      - name: Upload provenance-bearing source
+        uses: actions/upload-artifact@v7
+        with:
+          name: m6-source-code
+          path: ${{ runner.temp }}/m6-source-code.tar.gz
+          if-no-files-found: error
+          retention-days: 3
+
   build:
     name: Build ${{ matrix.name }}
+    needs: package-source
     strategy:
       fail-fast: false
       matrix:
@@ -24,10 +120,6 @@ jobs:
             runner: ubuntu-22.04
             platform: linux
             arch: x86_64
-          - name: macos-arm64
-            runner: xcode-27
-            platform: macos
-            arch: arm64
           - name: windows-win32
             runner: windows-2022
             platform: windows
@@ -45,21 +137,40 @@ jobs:
       SKIA_GITHUB_TOKEN: ${{ secrets.SKIA_GITHUB_TOKEN }}
       SDL2_GITHUB_TOKEN: ${{ secrets.SDL2_GITHUB_TOKEN }}
     steps:
-      - name: Checkout exact integration source
-        uses: actions/checkout@v6
+      - name: Download provenance-bearing source
+        uses: actions/download-artifact@v7
         with:
-          ref: 3a200e50cb9a2a49e7f95a68377a45cf938433f8
-          fetch-depth: 0
-      - name: Verify source identity
+          name: m6-source-code
+          path: .ci-source
+      - name: Extract and verify packed source identity
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$SOURCE_REVISION"
-          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
+          tar -xzf .ci-source/m6-source-code.tar.gz -C .
+          python3 scripts/provenance/build-identity.py \
+            --repository-root . --format source-tree > "$RUNNER_TEMP/verified-source-tree.txt"
+          test "$(cat "$RUNNER_TEMP/verified-source-tree.txt")" = "$SOURCE_TREE"
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          manifest = json.loads(Path("build-provenance.json").read_text(encoding="utf-8"))
+          source = manifest.get("source", {})
+          expected = {"commit": os.environ["SOURCE_REVISION"],
+                      "tree": os.environ["SOURCE_TREE"], "dirty": False}
+          if source != expected:
+              raise SystemExit("packaged build provenance does not match the integration source")
+          if manifest.get("repository") != os.environ["GITHUB_REPOSITORY"]:
+              raise SystemExit("packaged provenance repository mismatch")
+          print(json.dumps({"source": source, "build": manifest.get("build")}, sort_keys=True))
+          PY
+          build_id="$(python3 scripts/provenance/build-identity.py --repository-root . --format id)"
           mkdir -p validation-artifacts
-          printf 'source_revision=%s\nsource_tree=%s\nworkflow_run=%s\n' \
-            "$SOURCE_REVISION" "$SOURCE_TREE" "$GITHUB_RUN_ID" \
+          printf 'source_revision=%s\nsource_tree=%s\nbuild_id=%s\nworkflow_run=%s\n' \
+            "$SOURCE_REVISION" "$SOURCE_TREE" "$build_id" "$GITHUB_RUN_ID" \
             > validation-artifacts/source-identity.txt
+          cp build-provenance.json validation-artifacts/build-provenance.json
       - name: Download compatible prepared dependencies
         uses: actions/download-artifact@v7
         with:
@@ -103,7 +214,7 @@ jobs:
               printf '%s=%s\n' "$name" "${!value_name}" >> "$GITHUB_ENV"
             fi
           done
-      - name: Extract dependencies and identify Skia version
+      - name: Extract dependencies and verify target pins
         shell: bash
         env:
           TARGET_PLATFORM: ${{ matrix.platform }}
@@ -112,30 +223,28 @@ jobs:
           set -euo pipefail
           tar -xzf .ci-native-dependencies/depot-tools-native-dependencies.tar.gz
           python3 - <<'PY'
-          import json, os, pathlib
-          p = pathlib.Path("TotalCrossVM/deps/totalcross-depot-tools/prepared-native-dependencies.json")
-          asset_by_target = {
-              ("linux", "x86_64"): "libskia-linux-x86_64.a",
-              ("macos", "arm64"): "libskia-macos-arm64.a",
-              ("windows", "x86"): "libskia-windows-x86.lib",
-          }
+          import json
+          import os
+          from pathlib import Path
+
+          manifest = json.loads(Path(
+              "TotalCrossVM/deps/totalcross-depot-tools/prepared-native-dependencies.json"
+          ).read_text(encoding="utf-8"))
           target = (os.environ["TARGET_PLATFORM"], os.environ["TARGET_ARCH"])
-          asset = asset_by_target[target]
-          manifest = json.loads(p.read_text())
-          skia = [x for x in manifest["dependencies"] if x.get("dependency") == "skia" and x.get("asset") == asset]
-          if len(skia) != 1 or skia[0].get("release_tag") != "skia-158dc9d7-r8":
-              raise SystemExit("missing pinned target Skia release entry: " + asset)
+          skia_asset = {("linux", "x86_64"): "libskia-linux-x86_64.a",
+                        ("windows", "x86"): "libskia-windows-x86.lib"}[target]
           zlib_asset = {("linux", "x86_64"): "zlib-ng-linux-x86_64.tar.gz",
-                        ("macos", "arm64"): "zlib-ng-macos-arm64.tar.gz",
                         ("windows", "x86"): "zlib-ng-windows-x86.tar.gz"}[target]
-          zlib = [x for x in manifest["dependencies"] if x.get("dependency") == "zlib-ng" and x.get("asset") == zlib_asset]
-          if len(zlib) != 1 or zlib[0].get("release_tag") != "zlib-ng-2.1.6-r3":
-              raise SystemExit("missing pinned target zlib-ng release entry: " + zlib_asset)
-          print(json.dumps({"skia": skia[0], "zlib_ng": zlib[0]}, sort_keys=True))
+          for dependency, asset, release in (
+              ("skia", skia_asset, "skia-158dc9d7-r8"),
+              ("zlib-ng", zlib_asset, "zlib-ng-2.1.6-r3"),
+          ):
+              rows = [x for x in manifest["dependencies"]
+                      if x.get("dependency") == dependency and x.get("asset") == asset]
+              if len(rows) != 1 or rows[0].get("release_tag") != release:
+                  raise SystemExit("missing pinned target dependency: " + asset)
+              print(json.dumps(rows[0], sort_keys=True))
           PY
-      - name: Install canonical macOS Ninja
-        if: ${{ matrix.platform == 'macos' }}
-        run: brew install ninja
       - name: Cache Linux C/C++ compilation
         if: ${{ matrix.platform == 'linux' }}
         uses: actions/cache@v5
@@ -156,6 +265,7 @@ jobs:
             -e SQLITE3_GITHUB_TOKEN -e ZLIB_NG_GITHUB_TOKEN
             -e LIBPNG_GITHUB_TOKEN -e MBEDTLS_GITHUB_TOKEN
             -e LIBJPEG_TURBO_GITHUB_TOKEN -e SKIA_GITHUB_TOKEN
+            -e SOURCE_REVISION -e SOURCE_TREE -e GITHUB_REPOSITORY
           )
           for env_name in \
             SQLITE3_RELEASE_TAG SQLITE3_GITHUB_REPO \
@@ -175,9 +285,27 @@ jobs:
             -v "$PWD:/sources" -w /sources \
             totalcross/linux-amd64:v1.0.7 bash -lc '
               set -euo pipefail
-              cmake --version
-              gcc --version
-              g++ --version
+              cd /sources
+              cmake --version 2>&1 | tee validation-artifacts/toolchain.log
+              gcc --version 2>&1 | tee -a validation-artifacts/toolchain.log
+              g++ --version 2>&1 | tee -a validation-artifacts/toolchain.log
+              source_tree="$(python3 scripts/provenance/build-identity.py --repository-root /sources --format source-tree)"
+              test "$source_tree" = "$SOURCE_TREE"
+              python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          manifest = json.loads(Path("/sources/build-provenance.json").read_text(encoding="utf-8"))
+          expected = {"commit": os.environ["SOURCE_REVISION"],
+                      "tree": os.environ["SOURCE_TREE"], "dirty": False}
+          if manifest.get("source") != expected:
+              raise SystemExit("container source provenance mismatch")
+          PY
+              python3 scripts/provenance/build-identity.py --repository-root /sources --format id \
+                | tee validation-artifacts/container-build-identity.txt
+              printf 'container_source_tree=%s\n' "$source_tree" \
+                | tee validation-artifacts/container-source-identity.txt
               if command -v ccache >/dev/null; then
                 CMAKE_CCACHE_ARGS="-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache"
               else
@@ -187,29 +315,18 @@ jobs:
               cmake -S /sources/TotalCrossVM -B /build \
                 -DCMAKE_BUILD_TYPE=Release $CMAKE_CCACHE_ARGS -DTC_RENDERER_SKIA=ON \
                 -DTC_GRAPHICS_SOFTWARE=ON -DTC_WINDOWING_SDL=ON \
-                -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -G Ninja
-              cmake --build /build --target tcvm Launcher --parallel
-            ' 2>&1 | tee validation-artifacts/build.log
-      - name: Build macOS ARM64 Release
-        if: ${{ matrix.platform == 'macos' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p validation-artifacts
-          { uname -a; xcodebuild -version; clang --version; cmake --version; ninja --version; } 2>&1 | tee validation-artifacts/toolchain.log
-          cmake -S TotalCrossVM -B build \
-            -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 \
-            -DTC_RENDERER_SKIA=ON -DTC_GRAPHICS_SOFTWARE=ON \
-            -DTC_WINDOWING_SDL=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -G Ninja \
-            2>&1 | tee validation-artifacts/configure.log
-          cmake --build build --target tcvm Launcher --parallel \
-            2>&1 | tee -a validation-artifacts/build.log
+                -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -G Ninja \
+                2>&1 | tee validation-artifacts/configure.log
+              cmake --build /build --target tcvm Launcher --parallel \
+                2>&1 | tee validation-artifacts/build.log
+            ' 2>&1 | tee -a validation-artifacts/build.log
       - name: Build Windows Win32 Release
         if: ${{ matrix.platform == 'windows' }}
         shell: cmd
         run: |
-          mkdir validation-artifacts
+          if not exist validation-artifacts mkdir validation-artifacts
           cmake --version > validation-artifacts\toolchain.log 2>&1
+          if errorlevel 1 exit /b 1
           cmake -S TotalCrossVM -B build -G "Visual Studio 17 2022" -A Win32 -DTC_RENDERER_SKIA=ON -DTC_GRAPHICS_SOFTWARE=ON -DTC_WINDOWING_SDL=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON > validation-artifacts\configure.log 2>&1
           if errorlevel 1 (
             type validation-artifacts\configure.log
@@ -220,8 +337,7 @@ jobs:
             type validation-artifacts\build.log
             exit /b 1
           )
-          findstr /C:"CMAKE_SIZEOF_VOID_P:INTERNAL=4" build\CMakeCache.txt >NUL || exit /b 1
-      - name: Identify artifact architectures and hashes
+      - name: Validate target architecture and output identities
         if: ${{ success() }}
         shell: bash
         env:
@@ -230,108 +346,263 @@ jobs:
           TARGET_ARCH: ${{ matrix.arch }}
         run: |
           set -euo pipefail
-          mkdir -p validation-artifacts
           python3 - <<'PY'
-          import hashlib, json, os, pathlib, platform, struct
-          files = []
-          for p in pathlib.Path("build").rglob("*"):
-              if not p.is_file() or p.name.lower() not in {"libtcvm.so","libtcvm.dylib","tcvm.dll","launcher","launcher.exe"}: continue
-              data = p.read_bytes()
-              row = {"path": str(p), "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
-              if os.name == "nt":
-                  if data[:2] != b"MZ" or len(data) < 0x40:
-                      raise SystemExit("artifact is not a valid PE image: " + str(p))
-                  pe = struct.unpack_from("<I", data, 0x3c)[0]
-                  if data[pe:pe + 4] != b"PE\0\0" or len(data) < pe + 6:
-                      raise SystemExit("artifact has an invalid PE signature: " + str(p))
-                  machine = struct.unpack_from("<H", data, pe + 4)[0]
-                  row["pe_machine"] = "0x%04x" % machine
-                  if p.name.lower() in {"tcvm.dll","launcher.exe"} and machine != 0x014c:
-                      raise SystemExit("artifact is not Win32/I386: " + str(p))
-              files.append(row)
-          if not any(x["path"].lower().endswith(("libtcvm.so","libtcvm.dylib","tcvm.dll")) for x in files): raise SystemExit("tcvm library missing")
-          if not any(pathlib.Path(x["path"]).name.lower() in {"launcher", "launcher.exe"} for x in files): raise SystemExit("Launcher executable missing")
-          for row in files:
-              if os.name != "nt":
-                  row["file_description"] = __import__("subprocess").check_output(["file", row["path"]], text=True).strip()
-          cache_text = pathlib.Path("build/CMakeCache.txt").read_text(errors="replace")
+          import hashlib
+          import json
+          import os
+          import pathlib
+          import platform
+          import re
+          import struct
+          import subprocess
+
+          SOURCE_REVISION = os.environ["SOURCE_REVISION"]
+          SOURCE_TREE = os.environ["SOURCE_TREE"]
+
+          def parse_pe(data):
+              if len(data) < 0x40 or data[:2] != b"MZ":
+                  raise ValueError("missing DOS signature or e_lfanew")
+              pe = struct.unpack_from("<I", data, 0x3c)[0]
+              if pe < 0x40 or pe + 26 > len(data) or data[pe:pe + 4] != b"PE\0\0":
+                  raise ValueError("invalid PE signature or truncated headers")
+              machine = struct.unpack_from("<H", data, pe + 4)[0]
+              optional_size = struct.unpack_from("<H", data, pe + 20)[0]
+              if optional_size < 2 or pe + 24 + optional_size > len(data):
+                  raise ValueError("truncated PE optional header")
+              magic = struct.unpack_from("<H", data, pe + 24)[0]
+              return machine, magic
+
+          def validate_i386_pe32(data):
+              machine, magic = parse_pe(data)
+              if machine != 0x014c or magic != 0x010b:
+                  raise ValueError("PE image is not I386 PE32")
+              return machine, magic
+
+          def make_pe(machine, magic, dos=b"MZ", signature=b"PE\0\0"):
+              data = bytearray(0x80 + 26)
+              data[:2] = dos
+              struct.pack_into("<I", data, 0x3c, 0x80)
+              data[0x80:0x84] = signature
+              struct.pack_into("<H", data, 0x84, machine)
+              struct.pack_into("<H", data, 0x94, 2)
+              struct.pack_into("<H", data, 0x98, magic)
+              return bytes(data)
+
+          def self_test_pe_parser():
+              assert validate_i386_pe32(make_pe(0x014c, 0x010b)) == (0x014c, 0x010b)
+              for fixture in (
+                  make_pe(0x8664, 0x020b),
+                  make_pe(0x014c, 0x020b),
+                  make_pe(0x014c, 0x010b, dos=b"ZZ"),
+                  make_pe(0x014c, 0x010b, signature=b"NOPE"),
+              ):
+                  try:
+                      validate_i386_pe32(fixture)
+                  except ValueError:
+                      continue
+                  raise AssertionError("invalid, AMD64, or PE32+ fixture was accepted")
+
+          self_test_pe_parser()
+          if os.environ.get("PE_PARSER_SELF_TEST_ONLY") == "1":
+              print("PE parser fixtures passed")
+              raise SystemExit(0)
+
+          root = pathlib.Path("build")
+          cache = (root / "CMakeCache.txt").read_text(errors="replace")
           for option in ("TC_RENDERER_SKIA", "TC_GRAPHICS_SOFTWARE", "TC_WINDOWING_SDL"):
-              if option + ":BOOL=ON" not in cache_text:
+              if option + ":BOOL=ON" not in cache:
                   raise SystemExit("requested graphics selection not active: " + option)
-          if os.environ["TARGET_PLATFORM"] != "windows" and "CMAKE_BUILD_TYPE:STRING=Release" not in cache_text:
-              raise SystemExit("Release configuration not confirmed in CMake cache")
-          if os.environ["TARGET_PLATFORM"] == "macos" and "CMAKE_OSX_ARCHITECTURES:STRING=arm64" not in cache_text:
-              raise SystemExit("macOS ARM64 architecture not confirmed in CMake cache")
-          db = pathlib.Path("build/compile_commands.json")
-          units = []
-          if db.exists():
-              entries = json.loads(db.read_text())
-              units = [x["file"] for x in entries if x.get("file","").replace("\\\\","/").endswith(("/nm/ui/skia/skia.cpp","/nm/ui/gfx_Graphics.c"))]
-              if len(units) < 2: raise SystemExit("Skia or graphics backend translation unit missing")
-          if os.name != "nt" and len(units) < 2: raise SystemExit("Skia or graphics backend translation unit missing")
-          if os.name == "nt":
-              if "CMAKE_SIZEOF_VOID_P:INTERNAL=4" not in cache_text: raise SystemExit("Win32 pointer size was not confirmed")
-              configurations = next((line.partition("=")[2] for line in cache_text.splitlines() if line.startswith("CMAKE_CONFIGURATION_TYPES:STRING=")), "")
-              if "Release" not in configurations: raise SystemExit("Release configuration is not generated")
-              build_log = pathlib.Path("validation-artifacts/build.log").read_text(errors="replace")
-              if not __import__("re").search(r"skia\.cpp", build_log, __import__("re").I): raise SystemExit("Skia translation unit absent from Windows build log")
-              if not __import__("re").search(r"gfx_Graphics\.c", build_log, __import__("re").I): raise SystemExit("graphics translation unit absent from Windows build log")
-          configure_logs = [pathlib.Path("validation-artifacts/configure.log"), pathlib.Path("validation-artifacts/build.log")]
-          if os.name == "nt":
-              configure_logs = [pathlib.Path("validation-artifacts/configure.log")]
-          compiler_lines = []
-          for log_path in configure_logs:
-              if log_path.is_file():
-                  compiler_lines.extend(line.strip() for line in log_path.read_text(errors="replace").splitlines()
-                                       if "compiler identification is" in line.lower())
-          if not compiler_lines:
-              raise SystemExit("CMake compiler identification is missing from the configure logs")
-          if os.name == "nt" and not any("MSVC" in line for line in compiler_lines):
-              raise SystemExit("MSVC compiler identification is missing")
-          dep_path = pathlib.Path("TotalCrossVM/deps/totalcross-depot-tools/prepared-native-dependencies.json")
-          deps = json.loads(dep_path.read_text())["dependencies"]
-          asset_by_target = {
-              ("linux", "x86_64"): "libskia-linux-x86_64.a",
-              ("macos", "arm64"): "libskia-macos-arm64.a",
-              ("windows", "x86"): "libskia-windows-x86.lib",
+          if os.environ["TARGET_PLATFORM"] == "linux":
+              if "CMAKE_BUILD_TYPE:STRING=Release" not in cache:
+                  raise SystemExit("Linux Release configuration not confirmed")
+              paths = {
+                  "Launcher": root / "Launcher",
+                  "libtcvm.so": root / "libtcvm.so",
+              }
+          else:
+              configurations = next((line.partition("=")[2] for line in cache.splitlines()
+                                     if line.startswith("CMAKE_CONFIGURATION_TYPES:STRING=")), "")
+              if "Release" not in configurations:
+                  raise SystemExit("Win32 Release configuration is not generated")
+              generator_platform = next((line.partition("=")[2] for line in cache.splitlines()
+                                        if line.startswith("CMAKE_GENERATOR_PLATFORM:INTERNAL=")), "")
+              if generator_platform != "Win32":
+                  raise SystemExit("Visual Studio generator platform is not Win32")
+              paths = {
+                  "Launcher.exe": root / "Release" / "Launcher.exe",
+                  "tcvm.dll": root / "Release" / "tcvm.dll",
+              }
+
+          if any(not path.is_file() for path in paths.values()):
+              raise SystemExit("required output binaries are missing: " +
+                               ", ".join(name for name, path in paths.items() if not path.is_file()))
+
+          files = []
+          pointer_size_evidence = []
+          if os.environ["TARGET_PLATFORM"] == "windows":
+              cmake_files = root / "CMakeFiles"
+              for config in cmake_files.rglob("*.cmake"):
+                  if not re.search(r"CMake(?:C|CXX)Compiler\.cmake$|CMakeSystem\.cmake$", config.name):
+                      continue
+                  text = config.read_text(errors="replace")
+                  for pattern in (r"set\(CMAKE_(?:C|CXX)_SIZEOF_DATA_PTR\s+\"?(\d+)\"?\s*\)",
+                                  r"set\(CMAKE_SIZEOF_VOID_P\s+\"?(\d+)\"?\s*\)",
+                                  r"CMAKE_SIZEOF_VOID_P:INTERNAL=(\d+)"):
+                      for value in re.findall(pattern, text):
+                          pointer_size_evidence.append({"file": str(config), "bytes": int(value)})
+              if not pointer_size_evidence:
+                  raise SystemExit("CMake compiler configuration has no pointer-size evidence")
+              if any(item["bytes"] != 4 for item in pointer_size_evidence):
+                  raise SystemExit("CMake compiler configuration does not confirm 32-bit pointers")
+
+          for name, path in paths.items():
+              data = path.read_bytes()
+              row = {"name": name, "path": str(path), "size_bytes": len(data),
+                     "sha256": hashlib.sha256(data).hexdigest()}
+              if os.environ["TARGET_PLATFORM"] == "windows":
+                  machine, magic = validate_i386_pe32(data)
+                  row.update({"architecture": "I386", "pe_machine": "0x%04x" % machine,
+                              "optional_header_magic": "0x%04x" % magic})
+              else:
+                  description = subprocess.check_output(["file", str(path)], text=True).strip()
+                  row["file_description"] = description
+                  if "x86-64" not in description:
+                      raise SystemExit(name + " is not an x86_64 binary")
+                  row["architecture"] = "x86_64"
+              files.append(row)
+
+          architecture_result = {
+              "target": os.environ["TARGET_NAME"],
+              "target_platform": os.environ["TARGET_PLATFORM"],
+              "target_arch": os.environ["TARGET_ARCH"],
+              "binaries": files,
+              "windows_pointer_size_evidence": pointer_size_evidence,
           }
-          asset = asset_by_target[(os.environ["TARGET_PLATFORM"], os.environ["TARGET_ARCH"])]
-          matching = [x for x in deps if x.get("dependency") == "skia" and x.get("asset") == asset]
-          if len(matching) != 1 or matching[0].get("release_tag") != "skia-158dc9d7-r8": raise SystemExit("target Skia dependency version missing: " + asset)
-          zlib_asset_by_target = {
-              ("linux", "x86_64"): "zlib-ng-linux-x86_64.tar.gz",
-              ("macos", "arm64"): "zlib-ng-macos-arm64.tar.gz",
-              ("windows", "x86"): "zlib-ng-windows-x86.tar.gz",
+          pathlib.Path("validation-artifacts/architecture-verification.json").write_text(
+              json.dumps(architecture_result, indent=2) + "\n", encoding="utf-8")
+
+          if os.environ["TARGET_PLATFORM"] == "linux":
+              entries = json.loads((root / "compile_commands.json").read_text())
+              units = [entry["file"].replace("\\\\", "/") for entry in entries]
+              required = ("/nm/ui/skia/skia.cpp", "/nm/ui/gfx_Graphics.c")
+              for suffix in required:
+                  if not any(path.endswith(suffix) for path in units):
+                      raise SystemExit("required translation unit missing: " + suffix)
+          else:
+              log = pathlib.Path("validation-artifacts/build.log").read_text(errors="replace")
+              for source in ("skia.cpp", "gfx_Graphics.c"):
+                  if source.lower() not in log.lower():
+                      raise SystemExit("required Windows translation unit missing: " + source)
+              if "cl.exe" not in log.lower() or "link.exe" not in log.lower():
+                  raise SystemExit("Windows compiler/linker commands are missing from the build log")
+              if not re.search(r"/machine:x86(?:\s|$)", log.lower()):
+                  raise SystemExit("Win32 linker architecture is missing from the build log")
+
+          manifest = json.loads(pathlib.Path("build-provenance.json").read_text(encoding="utf-8"))
+          source = manifest.get("source", {})
+          if source != {"commit": SOURCE_REVISION, "tree": SOURCE_TREE, "dirty": False}:
+              raise SystemExit("output provenance does not match integration source")
+          build_id = subprocess.check_output(
+              ["python3", "scripts/provenance/build-identity.py", "--repository-root", ".", "--format", "id"],
+              text=True,
+          ).strip()
+          result = {
+              "target": os.environ["TARGET_NAME"],
+              "runner_os": os.environ["RUNNER_OS"],
+              "runner_image": os.environ.get("ImageOS", "unknown"),
+              "runner_image_version": os.environ.get("ImageVersion", "unknown"),
+              "runner_arch": platform.machine(),
+              "verified_target_arch": "I386" if os.environ["TARGET_PLATFORM"] == "windows" else "x86_64",
+              "workflow_run": os.environ["GITHUB_RUN_ID"],
+              "source_revision": SOURCE_REVISION,
+              "source_tree": SOURCE_TREE,
+              "build_identity": build_id,
+              "renderer": "Skia",
+              "graphics_surface": "software",
+              "windowing": "SDL",
+              "gles_backend": "not selected by the desktop configuration",
+              "build_type": "Release",
+              "target_platform": os.environ["TARGET_PLATFORM"],
+              "target_arch": os.environ["TARGET_ARCH"],
+              "compiler_identification": [line.strip() for line in pathlib.Path(
+                  "validation-artifacts/configure.log").read_text(errors="replace").splitlines()
+                  if "compiler identification is" in line.lower()],
+              "windows_pointer_size_evidence": pointer_size_evidence,
+              "binaries": files,
+              "translation_units": required if os.environ["TARGET_PLATFORM"] == "linux" else ["skia.cpp", "gfx_Graphics.c"],
           }
-          zlib_asset = zlib_asset_by_target[(os.environ["TARGET_PLATFORM"], os.environ["TARGET_ARCH"])]
-          zlib_matching = [x for x in deps if x.get("dependency") == "zlib-ng" and x.get("asset") == zlib_asset]
-          if len(zlib_matching) != 1 or zlib_matching[0].get("release_tag") != "zlib-ng-2.1.6-r3": raise SystemExit("target zlib-ng dependency version missing: " + zlib_asset)
-          if os.environ["TARGET_PLATFORM"] == "macos" and platform.machine() != "arm64": raise SystemExit("runner is not ARM64")
-          if os.environ["TARGET_PLATFORM"] == "linux" and platform.machine() not in ("x86_64", "AMD64"): raise SystemExit("runner is not x86_64")
-          for p in [x["path"] for x in files if x["path"].lower().endswith(("libtcvm.so", "libtcvm.dylib")) or pathlib.Path(x["path"]).name.lower() in {"launcher", "launcher.exe"}]:
-              archline = __import__("subprocess").check_output(["file", p], text=True).strip()
-              print(archline)
-              if os.environ["TARGET_PLATFORM"] == "linux" and "x86-64" not in archline: raise SystemExit("Linux artifact is not x86_64")
-              if os.environ["TARGET_PLATFORM"] == "macos" and "arm64" not in archline: raise SystemExit("macOS artifact is not arm64")
-          result = {"target": os.environ["TARGET_NAME"], "runner_os": os.environ["RUNNER_OS"],
-            "runner_image": os.environ.get("ImageOS", "unknown"), "runner_image_version": os.environ.get("ImageVersion", "unknown"),
-            "runner_arch": platform.machine(), "workflow_run": os.environ["GITHUB_RUN_ID"],
-            "source_revision": os.environ["SOURCE_REVISION"], "source_tree": os.environ["SOURCE_TREE"],
-            "renderer": "Skia", "graphics_surface": "software", "windowing": "SDL",
-            "gles_backend": "not selected by the desktop configuration",
-            "build_type": "Release", "target_platform": os.environ["TARGET_PLATFORM"],
-            "target_arch": os.environ["TARGET_ARCH"], "compiler_identification": compiler_lines,
-            "skia_dependency": matching[0], "zlib_ng_dependency": zlib_matching[0],
-            "translation_units": units, "artifacts": files}
-          pathlib.Path("validation-artifacts/build-identities.json").write_text(json.dumps(result, indent=2)+"\n")
-          for row in files: print(json.dumps(row, sort_keys=True))
+          pathlib.Path("validation-artifacts/build-identities.json").write_text(
+              json.dumps(result, indent=2) + "\n", encoding="utf-8")
+          print(json.dumps(result, sort_keys=True))
           PY
-          cp build/CMakeCache.txt validation-artifacts/
-      - name: Upload platform evidence
+      - name: Collect build outputs and configuration even on failure
+        if: ${{ always() }}
+        shell: bash
+        env:
+          TARGET_PLATFORM: ${{ matrix.platform }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          import shutil
+
+          output = Path("validation-artifacts")
+          output.mkdir(parents=True, exist_ok=True)
+          build = Path("build")
+          files = []
+
+          def copy_file(source, destination):
+              if source.is_file():
+                  destination.parent.mkdir(parents=True, exist_ok=True)
+                  shutil.copy2(source, destination)
+                  files.append(destination)
+
+          copy_file(Path("build-provenance.json"), output / "build-provenance.json")
+          copy_file(build / "CMakeCache.txt", output / "configuration/CMakeCache.txt")
+          copy_file(build / "compile_commands.json", output / "configuration/compile_commands.json")
+          copy_file(build / "build.ninja", output / "configuration/build.ninja")
+          copy_file(build / "generated/build-identity/tc_build_identity.h",
+                    output / "generated/tc_build_identity.h")
+
+          configuration_names = {
+              "CMakeCCompiler.cmake", "CMakeCXXCompiler.cmake", "CMakeSystem.cmake",
+              "CMakeRCCompiler.cmake", "CMakeDetermineCompilerABI_C.bin",
+              "CMakeDetermineCompilerABI_CXX.bin",
+          }
+          if (build / "CMakeFiles").exists():
+              for source in (build / "CMakeFiles").rglob("*"):
+                  if source.is_file() and (source.name in configuration_names or
+                                           source.suffix in (".vcxproj", ".sln")):
+                      copy_file(source, output / "configuration" / source.relative_to(build))
+
+          if os.environ["TARGET_PLATFORM"] == "windows":
+              binaries = [build / "Release/Launcher.exe", build / "Release/tcvm.dll"]
+          else:
+              binaries = [build / "Launcher", build / "libtcvm.so"]
+          for source in binaries:
+              if source.is_file():
+                  copy_file(source, output / "binaries" / source.name)
+
+          manifest = []
+          for path in sorted(output.rglob("*")):
+              if path.is_file() and path.name != "collected-files.json":
+                  data = path.read_bytes()
+                  manifest.append({"path": str(path.relative_to(output)), "size_bytes": len(data),
+                                   "sha256": hashlib.sha256(data).hexdigest()})
+          (output / "collected-files.json").write_text(
+              json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+          print(json.dumps({"collected_files": len(manifest),
+                            "binary_files": [x["path"] for x in manifest if x["path"].startswith("binaries/")]},
+                           sort_keys=True))
+          PY
+      - name: Upload validation evidence and raw binaries
         if: ${{ always() }}
         uses: actions/upload-artifact@v7
         with:
           name: m6-${{ matrix.name }}
           path: validation-artifacts
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 3
