@@ -90,12 +90,14 @@ FINAL-REPORT.md is completed only at final consolidation.
   interaction, graceful termination, and direct default-off EGL replacement
   were blocked or not run. See evidence/M6-boundary-b-api36-validation.md.
   Pause for review before Boundary C.
-- [ ] (2026-11-29) Resumed M6 Boundary C with one corrected hosted run,
-  46221527311. macOS ARM64 compile/link and artifact architecture checks passed;
-  Linux was blocked before compile by missing build provenance in Docker;
-  Windows compiled/linked but its post-build architecture check failed. Do not
-  dispatch another run in this interval or begin Boundary D. See
-  evidence/M6-boundary-c-nonandroid-compatibility.md.
+- [ ] (2026-11-29) Boundary C remains blocked after accepted run 46221527311
+  and one focused Linux/Win32 follow-up, 46226270443. macOS ARM64 compile/link
+  and architecture checks remain accepted from the earlier run. The follow-up
+  stopped in source packaging because a Python module import generated
+  `__pycache__` before the clean-source assertion; both build jobs were skipped.
+  The workflow defect is preserved in evidence. Further dispatch requires
+  explicit review; do not begin Boundary D. See
+  evidence/M6-boundary-c-run-46226270443.json.
 - [ ] Milestone 6: reconcile remaining evidence, finish FINAL-REPORT.md, and
   verify the remote branch only after explicit approval.
 

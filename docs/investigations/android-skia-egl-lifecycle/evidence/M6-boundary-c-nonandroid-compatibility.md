@@ -7,19 +7,20 @@ SPDX-License-Identifier: LGPL-2.1-only
 
 ## Current disposition
 
-Boundary C is paused after its single corrected hosted workflow run. The clean
+Boundary C is paused after one corrected hosted workflow run and one focused
+Linux/Win32 follow-up. The clean
 integration branch was built from commit
 `3a200e50cb9a2a49e7f95a68377a45cf938433f8`, tree
 `8408893fb78fc5f64afef04211aeda61d19228cf`. The workflow commit was
-`739209aa00042c5524c761f3e454e8f4d25d849a`; the run is
+`739209aa00042c5524c761f3e454e8f4d25d849a`; its run is
 [46221527311](https://github.com/TotalCross/totalcross/actions/runs/46221527311).
 
 macOS ARM64 passed compilation, linking, and binary architecture/hash checks.
 Linux was blocked before source compilation by missing build provenance in the
 container. Windows compilation and linking succeeded, but the post-build
 architecture check failed and no PE identity was recorded. Boundary C remains
-incomplete. No integration source was changed, and no further workflow was
-dispatched.
+incomplete. No integration source was changed. The focused follow-up run is
+detailed below; no retry is authorized without explicit review.
 
 ## Workflow correction and preflight
 
@@ -109,8 +110,44 @@ artifact retention period.
 
 ## Resume action
 
-Review the exact Linux build-provenance requirement, the Windows post-build
-cache/PE validation, and the missing binary upload. Any additional hosted run
-requires explicit review and narrowly targeted authorization. Preserve the
-successful macOS evidence without rebuilding it. Keep the integration branch
-unchanged and do not begin Boundary D.
+Review the focused follow-up blocker below. Any additional hosted run requires
+explicit review and narrowly targeted authorization. Preserve the successful
+macOS evidence without rebuilding it. Keep the integration branch unchanged
+and do not begin Boundary D.
+
+## Focused provenance follow-up — run 46226270443
+
+The only follow-up run used temporary workflow commit
+`a1846636937d7ad13e2952f6831ab256d10377fb` and targeted Linux x86_64 Release
+and Windows Win32/I386 Release only. It reused dependency artifact
+15289146736 (digest
+`sha256:1f3b8c9ab1d0330e1c9fe9d46c5d8bb0cb71517abeb176cbad549b152e55a001`)
+and bridge artifact 15289626047 (digest
+`sha256:6bc9487eff617cc72365fae611707e0c69a901d046a09dd39f607211ad417452`);
+both remained unexpired.
+
+Package job 141231929817 verified the clean integration commit/tree and passed
+compatibility validation. Its source-provenance step then failed at the
+post-import clean-source assertion. The inline Python imported
+`compatibility_contract` without disabling bytecode generation; CPython's
+default import behavior wrote a local `__pycache__` entry, so Git saw a dirty
+checkout. The workflow stopped before writing `build-provenance.json` or
+packing source. The Linux and Windows build jobs were skipped. There was no
+compilation, linking, architecture validation, or final-run artifact upload.
+This is a workflow setup failure, not a production compile/link regression.
+
+Preflight on the temporary workflow passed YAML parsing, outer and nested Bash
+syntax, all embedded Python syntax, source and tree assertions, both empty and
+populated dependency override checks, PE parser fixtures (I386 PE32 accepted;
+AMD64, PE32+, and malformed signatures rejected), compiler-config pointer-size
+patterns, artifact path checks, `git diff --check`, and header validation.
+Windows command paths and idempotent directory creation were reviewed.
+
+The retained package log is
+`M6-boundary-c-run-46226270443-package-source.log.gz` (9,777 bytes,
+SHA-256 `9331ac3f16243c86cce2120688a6415a7cff94ce8f10776578aaa2f0086ef607`;
+decompressed log SHA-256
+`f4d766beb1373275df9ff22de09cc214b952741f35b896bbb123f97635df5223`).
+The machine-readable outcome is `M6-boundary-c-run-46226270443.json`. No
+additional run should be dispatched without explicit review. Boundary C
+remains incomplete; Boundary D has not started.

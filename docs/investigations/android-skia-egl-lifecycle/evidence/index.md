@@ -135,3 +135,16 @@ architecture validation. See `M6-boundary-c-nonandroid-compatibility.md`,
 `.log.gz` and their original-byte hashes are recorded in the JSON index. Raw
 macOS binaries were not included in the uploaded artifact. Boundary C remains
 incomplete.
+
+
+M6 Boundary C focused follow-up run 46226270443 used the same integration
+revision/tree and a temporary workflow limited to Linux x86_64 and Windows
+Win32. The clean checkout and compatibility checks passed, then source
+provenance stopped because the inline Python import generated a local bytecode
+cache before the clean-source assertion. Both builds were skipped; no source
+archive or build artifacts were uploaded. Run/job identity, exact failure,
+preflight outcomes, and package-log SHA-256 are in
+`M6-boundary-c-run-46226270443.json`; the retained package job log is
+`M6-boundary-c-run-46226270443-package-source.log.gz`. The dependency and native
+bridge artifacts from run 46210167576 remain available and unexpired. Another
+dispatch needs explicit review. Boundary C remains incomplete.

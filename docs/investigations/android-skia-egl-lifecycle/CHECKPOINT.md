@@ -7,14 +7,16 @@ SPDX-License-Identifier: LGPL-2.1-only
 
 ## Current milestone
 
-Milestone 6 Boundary C is paused after one corrected hosted run. macOS ARM64
-passed compile/link and output architecture/hash checks. Linux x86_64 stopped
-before compilation because the Docker build-identity step had no usable Git
-worktree or provenance manifest. Windows Win32 compilation/linking succeeded,
-but the post-build architecture check failed and produced no PE identity.
-No production source changed. The integration branch remains unchanged; do not
-start another workflow or Boundary D in this interval. See
-`evidence/M6-boundary-c-nonandroid-compatibility.md` and
+Milestone 6 Boundary C is paused after one focused hosted follow-up failed in
+source packaging before either target build started. The previous run's macOS
+ARM64 compile/link and architecture/hash checks remain accepted. Linux and
+Windows compilation did not run in the follow-up; the earlier Windows
+compile/link succeeded, but its PE and pointer-size checks remain unverified.
+The new failure is a temporary-workflow clean-source check tripped by Python
+bytecode generated while importing the compatibility-contract module. No
+production source changed. The integration branch remains unchanged. Preserve
+the failure and wait for explicit review before another dispatch or Boundary D.
+See `evidence/M6-boundary-c-nonandroid-compatibility.md` and
 `evidence/M6-boundary-c-workflow-results.json`.
 
 ## Completed sub-milestones
@@ -189,8 +191,12 @@ and final PR review, respectively.
 
 ## Exact next concrete action
 
-Milestone 5 is complete. Preserve this checkpoint and wait for explicit
-authorization before beginning Milestone 6.
+Boundary C is paused after hosted run 46226270443. Its source package job
+failed after verifying the integration checkout and compatibility contract;
+the Linux and Windows build jobs were skipped. The exact run/job, log hash,
+preflight results, and proposed narrow workflow correction are recorded in
+`evidence/M6-boundary-c-run-46226270443.json`. Another dispatch requires
+explicit review. Do not begin Boundary D.
 
 ## Milestone 4 checkpoint update
 
@@ -289,3 +295,27 @@ architecture check did not pass. No binary output was uploaded, though macOS
 artifact identity/hash evidence was. Preserve all completed evidence; any
 additional run requires review. Boundary C remains incomplete and Boundary D
 has not started.
+
+
+## M6 Boundary C focused follow-up blocker
+
+Temporary workflow commit `a1846636937d7ad13e2952f6831ab256d10377fb` ran once
+as [46226270443](https://github.com/TotalCross/totalcross/actions/runs/46226270443)
+against the unchanged integration revision
+`3a200e50cb9a2a49e7f95a68377a45cf938433f8` and tree
+`8408893fb78fc5f64afef04211aeda61d19228cf`. Clean-checkout verification and
+the compatibility-contract check passed. The provenance step then imported
+`compatibility_contract` in a fresh Python process without disabling bytecode
+generation; the subsequent clean-source assertion saw the resulting local
+`__pycache__` file and stopped packaging. Linux and Windows matrix jobs were
+skipped, so neither compiled or linked and no final-run artifacts were
+uploaded. This is a temporary workflow setup defect, not a source regression.
+
+Preflight passed YAML parsing, outer and nested Bash syntax, all embedded
+Python syntax, unset/non-empty dependency-override behavior, PE32/I386 fixture
+acceptance and AMD64/PE32+ rejection, compiler-configuration pointer-size
+patterns, artifact-path checks, diff checks, and copyright-header validation.
+Prepared dependency and bridge artifacts remain available. The next action is
+review of a narrow `sys.dont_write_bytecode = True` guard before the inline
+module import; do not dispatch again without explicit review. Boundary C
+remains incomplete; Boundary D has not started.

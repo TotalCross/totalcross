@@ -276,5 +276,33 @@ hashes, failure classifications, and evidence artifact digests are in
 `evidence/M6-boundary-c-workflow-results.json` and
 `evidence/M6-boundary-c-nonandroid-compatibility.md`.
 
-No further workflow was dispatched after these blockers. Boundary C remains
-incomplete; do not begin Boundary D.
+At the run 46221527311 checkpoint, no further workflow had been dispatched.
+Boundary C remains incomplete; do not begin Boundary D.
+
+
+### Focused provenance follow-up — run 46226270443
+
+This single Linux/Windows-only workflow run used temporary workflow commit
+`a1846636937d7ad13e2952f6831ab256d10377fb` and the unchanged integration
+revision/tree. The clean checkout and compatibility checks passed. Importing
+`compatibility_contract` created Python bytecode before the subsequent clean-
+source assertion, which then failed. Both target jobs were skipped; no build or
+artifact validation ran.
+
+| Configuration/check | Status | Evidence |
+| --- | --- | --- |
+| Source checkout identity and clean check | PASS | Package job 141231929817 |
+| Compatibility contract validation | PASS | Package job 141231929817 |
+| Provenance generation and source archive | BLOCKED | Bytecode made checkout appear dirty before provenance write |
+| Linux x86_64 Release compile/link | BLOCKED | Build job skipped before target execution |
+| Windows Win32/I386 Release compile/link | BLOCKED | Build job skipped before target execution |
+| Linux x86_64 output architecture and hashes | NOT_RUN | No binary produced |
+| Windows I386 PE32 and pointer-size validation | NOT_RUN | No binary produced |
+| Raw binary/evidence artifact upload | NOT_RUN | Packaging failed before source artifact upload |
+| macOS ARM64 | PASS (prior run) | Accepted result from run 46221527311; not repeated |
+
+The failure is isolated to the temporary workflow's inline Python import and
+is not evidence of a production compile/link failure. The exact blocker and
+run log hash are recorded in
+`evidence/M6-boundary-c-run-46226270443.json`. No additional run is authorized
+without explicit review; Boundary C remains incomplete.

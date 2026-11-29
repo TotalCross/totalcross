@@ -1,0 +1,75 @@
+{
+  "boundary": "M6-C",
+  "workflow_name": "M6 Boundary C non-Android Skia compatibility",
+  "run_id": 46226270443,
+  "run_url": "https://github.com/TotalCross/totalcross/actions/runs/46226270443",
+  "run_status": "FAIL",
+  "workflow_branch": "codex/m6-boundary-c-ci-validation",
+  "workflow_revision": "a1846636937d7ad13e2952f6831ab256d10377fb",
+  "integration_branch": "fix/android-skia-egl-surface-lifecycle-pr",
+  "integration_revision": "3a200e50cb9a2a49e7f95a68377a45cf938433f8",
+  "integration_tree": "8408893fb78fc5f64afef04211aeda61d19228cf",
+  "targets": [
+    "Linux x86_64 Release",
+    "Windows Win32/I386 Release"
+  ],
+  "macos_rebuilt": false,
+  "jobs": {
+    "package_source": {
+      "id": 141231929817,
+      "url": "https://github.com/TotalCross/totalcross/actions/runs/46226270443/job/141231929817",
+      "status": "FAIL",
+      "clean_checkout_identity": "PASS",
+      "compatibility_contract": "PASS",
+      "provenance_and_archive": "BLOCKED",
+      "failure": "The inline Python process imported compatibility_contract without disabling bytecode generation. The resulting __pycache__ entry made the subsequent clean-source assertion fail before build-provenance.json was written."
+    },
+    "build_matrix": {
+      "id": 141231984561,
+      "status": "SKIPPED",
+      "linux_compile_link": "NOT_RUN",
+      "windows_compile_link": "NOT_RUN",
+      "architecture_validation": "NOT_RUN",
+      "reason": "The matrix job was skipped because the package-source dependency failed."
+    }
+  },
+  "classification": "Temporary workflow source-packaging setup defect; no production compile/link failure observed.",
+  "resulting_artifacts": "No source archive or build artifacts were uploaded by this run.",
+  "reused_inputs": {
+    "prepared_dependencies": {
+      "source_run_id": 46210167576,
+      "artifact_id": 15289146736,
+      "expired": false,
+      "size_bytes": 79958068,
+      "sha256": "1f3b8c9ab1d0330e1c9fe9d46c5d8bb0cb71517abeb176cbad549b152e55a001"
+    },
+    "native_bridges": {
+      "source_run_id": 46210167576,
+      "artifact_id": 15289626047,
+      "expired": false,
+      "size_bytes": 24840,
+      "sha256": "6bc9487eff617cc72365fae611707e0c69a901d046a09dd39f607211ad417452"
+    }
+  },
+  "preflight": {
+    "workflow_yaml": "PASS; two-target Linux/Windows matrix",
+    "bash_and_nested_docker": "PASS",
+    "embedded_python": "PASS; all 9 heredocs compiled",
+    "dependency_override_guards": "PASS; unchanged export tested unset and populated",
+    "docker_environment_arguments": "PASS; empty overrides omitted and populated values forwarded",
+    "pe_header_fixtures": "PASS; I386 PE32 accepted; AMD64, PE32+, and malformed signatures rejected",
+    "windows_compiler_pointer_patterns": "PASS; C and CXX data-pointer config parsed",
+    "windows_command_paths": "REVIEWED",
+    "artifact_collection_and_upload_paths": "PASS by workflow inspection",
+    "diff_check": "PASS",
+    "copyright_header_validation": "PASS"
+  },
+  "failure_log": {
+    "file": "M6-boundary-c-run-46226270443-package-source.log.gz",
+    "size_bytes": 9777,
+    "sha256": "9331ac3f16243c86cce2120688a6415a7cff94ce8f10776578aaa2f0086ef607",
+    "uncompressed_size_bytes": 72575,
+    "uncompressed_sha256": "f4d766beb1373275df9ff22de09cc214b952741f35b896bbb123f97635df5223"
+  },
+  "next_action": "Pause for explicit review before modifying the temporary workflow or dispatching another run. Do not begin Boundary D."
+}
