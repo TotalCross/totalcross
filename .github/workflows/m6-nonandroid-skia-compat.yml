@@ -319,8 +319,9 @@ jobs:
               if not __import__("re").search(r"gfx_Graphics\.c", build_log, __import__("re").I): raise SystemExit("graphics translation unit absent from Windows build log")
           dep_path = pathlib.Path("TotalCrossVM/deps/totalcross-depot-tools/prepared-native-dependencies.json")
           deps = json.loads(dep_path.read_text())["dependencies"]
-          matching = [x for x in deps if x.get("dependency") == "skia" and (x.get("platform"), x.get("arch")) == (os.environ["TARGET_PLATFORM"], os.environ["TARGET_ARCH"])]
-          if len(matching) != 1: raise SystemExit("target Skia dependency version missing")
+          asset = {("linux", "x86_64"): "libskia-linux-x86_64.a", ("macos", "arm64"): "libskia-macos-arm64.a", ("windows", "x86"): "libskia-windows-x86.lib")[(os.environ["TARGET_PLATFORM"], os.environ["TARGET_ARCH"])]
+          matching = [x for x in deps if x.get("dependency") == "skia" and x.get("asset") == asset]
+          if len(matching) != 1: raise SystemExit("target Skia dependency version missing: " + asset)
           if os.environ["TARGET_PLATFORM"] == "macos" and platform.machine() != "arm64": raise SystemExit("runner is not ARM64")
           if os.environ["TARGET_PLATFORM"] == "linux" and platform.machine() not in ("x86_64", "AMD64"): raise SystemExit("runner is not x86_64")
           for p in [x["path"] for x in files if x["path"].lower().endswith(("libtcvm.so", "libtcvm.dylib"))]:
