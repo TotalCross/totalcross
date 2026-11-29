@@ -189,7 +189,7 @@ jobs:
         uses: actions/download-artifact@v7
         with:
           name: m6-native-dependencies
-          path: ${{ runner.temp }}/m6-native-dependencies
+          path: .ci-native-dependencies
       - name: Download generated bridges
         uses: actions/download-artifact@v7
         with:
@@ -202,11 +202,16 @@ jobs:
           TARGET_ARCH: ${{ matrix.arch }}
         run: |
           set -euo pipefail
-          tar -xzf "$RUNNER_TEMP/m6-native-dependencies/depot-tools-native-dependencies.tar.gz"
+          tar -xzf .ci-native-dependencies/depot-tools-native-dependencies.tar.gz
           python3 - <<'PY'
           import json, os, pathlib
           p = pathlib.Path("TotalCrossVM/deps/totalcross-depot-tools/prepared-native-dependencies.json")
-          asset = {("linux", "x86_64"): "libskia-linux-x86_64.a", ("macos", "arm64"): "libskia-macos-arm64.a", ("windows", "x86"): "libskia-windows-x86.lib")[(os.environ["TARGET_PLATFORM"], os.environ["TARGET_ARCH"])]
+          asset_by_target = {
+              ("linux", "x86_64"): "libskia-linux-x86_64.a",
+              ("macos", "arm64"): "libskia-macos-arm64.a",
+              ("windows", "x86"): "libskia-windows-x86.lib",
+          }
+          asset = asset_by_target[(os.environ["TARGET_PLATFORM"], os.environ["TARGET_ARCH"])]
           rows = [x for x in json.loads(p.read_text())["dependencies"] if x.get("dependency") == "skia" and x.get("asset") == asset]
           if len(rows) != 1: raise SystemExit("missing unique target Skia release entry: " + asset)
           print(json.dumps(rows[0], sort_keys=True))
@@ -319,7 +324,12 @@ jobs:
               if not __import__("re").search(r"gfx_Graphics\.c", build_log, __import__("re").I): raise SystemExit("graphics translation unit absent from Windows build log")
           dep_path = pathlib.Path("TotalCrossVM/deps/totalcross-depot-tools/prepared-native-dependencies.json")
           deps = json.loads(dep_path.read_text())["dependencies"]
-          asset = {("linux", "x86_64"): "libskia-linux-x86_64.a", ("macos", "arm64"): "libskia-macos-arm64.a", ("windows", "x86"): "libskia-windows-x86.lib")[(os.environ["TARGET_PLATFORM"], os.environ["TARGET_ARCH"])]
+          asset_by_target = {
+              ("linux", "x86_64"): "libskia-linux-x86_64.a",
+              ("macos", "arm64"): "libskia-macos-arm64.a",
+              ("windows", "x86"): "libskia-windows-x86.lib",
+          }
+          asset = asset_by_target[(os.environ["TARGET_PLATFORM"], os.environ["TARGET_ARCH"])]
           matching = [x for x in deps if x.get("dependency") == "skia" and x.get("asset") == asset]
           if len(matching) != 1: raise SystemExit("target Skia dependency version missing: " + asset)
           if os.environ["TARGET_PLATFORM"] == "macos" and platform.machine() != "arm64": raise SystemExit("runner is not ARM64")
