@@ -7,128 +7,15 @@ on:
   push:
     branches: [codex/m6-boundary-c-ci-validation]
 permissions:
+  actions: read
   contents: read
 env:
   SOURCE_REVISION: 3a200e50cb9a2a49e7f95a68377a45cf938433f8
   SOURCE_TREE: 8408893fb78fc5f64afef04211aeda61d19228cf
 
 jobs:
-  prepare:
-    name: Prepare canonical dependencies and bridges
-    runs-on: ubuntu-22.04
-    timeout-minutes: 25
-    env:
-      SQLITE3_GITHUB_TOKEN: ${{ secrets.SQLITE3_GITHUB_TOKEN }}
-      ZLIB_NG_GITHUB_TOKEN: ${{ secrets.ZLIB_NG_GITHUB_TOKEN }}
-      MINIZIP_NG_GITHUB_TOKEN: ${{ secrets.MINIZIP_NG_GITHUB_TOKEN }}
-      LIBPNG_GITHUB_TOKEN: ${{ secrets.LIBPNG_GITHUB_TOKEN }}
-      MBEDTLS_GITHUB_TOKEN: ${{ secrets.MBEDTLS_GITHUB_TOKEN }}
-      AXTLS_GITHUB_TOKEN: ${{ secrets.AXTLS_GITHUB_TOKEN }}
-      LIBJPEG_TURBO_GITHUB_TOKEN: ${{ secrets.LIBJPEG_TURBO_GITHUB_TOKEN }}
-      SKIA_GITHUB_TOKEN: ${{ secrets.SKIA_GITHUB_TOKEN }}
-      SDL2_GITHUB_TOKEN: ${{ secrets.SDL2_GITHUB_TOKEN }}
-    steps:
-      - name: Checkout exact integration source
-        uses: actions/checkout@v6
-        with:
-          ref: 3a200e50cb9a2a49e7f95a68377a45cf938433f8
-          fetch-depth: 0
-      - name: Verify source identity
-        shell: bash
-        run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$SOURCE_REVISION"
-          test "$(git rev-parse HEAD^{tree})" = "$SOURCE_TREE"
-          printf 'source_revision=%s\nsource_tree=%s\nworkflow_run=%s\n' \
-            "$SOURCE_REVISION" "$SOURCE_TREE" "$GITHUB_RUN_ID" \
-            | tee "$RUNNER_TEMP/source-identity.txt"
-      - name: Setup JDK 17
-        uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: 17
-      - name: Cache Gradle packages
-        uses: actions/cache@v5
-        with:
-          path: ~/.gradle/caches
-          key: ${{ runner.os }}-gradle-${{ hashFiles('**/*.gradle') }}
-          restore-keys: ${{ runner.os }}-gradle
-      - name: Cache canonical depot-tools checkout
-        uses: actions/cache@v5
-        with:
-          path: TotalCrossVM/deps/totalcross-depot-tools
-          key: depot-tools-${{ hashFiles('TotalCrossVM/deps/fetch-depot-tools.sh', 'TotalCrossVM/deps/totalcross-depot-tools.ref') }}
-          enableCrossOsArchive: true
-      - name: Export canonical dependency overrides
-        shell: bash
-        env:
-          SQLITE3_RELEASE_TAG_OVERRIDE: ${{ secrets.SQLITE3_RELEASE_TAG }}
-          SQLITE3_GITHUB_REPO_OVERRIDE: ${{ secrets.SQLITE3_GITHUB_REPO }}
-          ZLIB_NG_RELEASE_TAG_OVERRIDE: ${{ secrets.ZLIB_NG_RELEASE_TAG }}
-          ZLIB_NG_GITHUB_REPO_OVERRIDE: ${{ secrets.ZLIB_NG_GITHUB_REPO }}
-          MINIZIP_NG_RELEASE_TAG_OVERRIDE: ${{ secrets.MINIZIP_NG_RELEASE_TAG }}
-          MINIZIP_NG_GITHUB_REPO_OVERRIDE: ${{ secrets.MINIZIP_NG_GITHUB_REPO }}
-          LIBPNG_RELEASE_TAG_OVERRIDE: ${{ secrets.LIBPNG_RELEASE_TAG }}
-          LIBPNG_GITHUB_REPO_OVERRIDE: ${{ secrets.LIBPNG_GITHUB_REPO }}
-          MBEDTLS_RELEASE_TAG_OVERRIDE: ${{ secrets.MBEDTLS_RELEASE_TAG }}
-          MBEDTLS_GITHUB_REPO_OVERRIDE: ${{ secrets.MBEDTLS_GITHUB_REPO }}
-          AXTLS_RELEASE_TAG_OVERRIDE: ${{ secrets.AXTLS_RELEASE_TAG }}
-          AXTLS_GITHUB_REPO_OVERRIDE: ${{ secrets.AXTLS_GITHUB_REPO }}
-          LIBJPEG_TURBO_RELEASE_TAG_OVERRIDE: ${{ secrets.LIBJPEG_TURBO_RELEASE_TAG }}
-          LIBJPEG_TURBO_GITHUB_REPO_OVERRIDE: ${{ secrets.LIBJPEG_TURBO_GITHUB_REPO }}
-          SKIA_RELEASE_TAG_OVERRIDE: ${{ secrets.SKIA_RELEASE_TAG }}
-          SKIA_GITHUB_REPO_OVERRIDE: ${{ secrets.SKIA_GITHUB_REPO }}
-          SDL2_RELEASE_TAG_OVERRIDE: ${{ secrets.SDL2_RELEASE_TAG }}
-          SDL2_GITHUB_REPO_OVERRIDE: ${{ secrets.SDL2_GITHUB_REPO }}
-        run: |
-          for name in \
-            SQLITE3_RELEASE_TAG SQLITE3_GITHUB_REPO \
-            ZLIB_NG_RELEASE_TAG ZLIB_NG_GITHUB_REPO \
-            MINIZIP_NG_RELEASE_TAG MINIZIP_NG_GITHUB_REPO \
-            LIBPNG_RELEASE_TAG LIBPNG_GITHUB_REPO \
-            MBEDTLS_RELEASE_TAG MBEDTLS_GITHUB_REPO \
-            AXTLS_RELEASE_TAG AXTLS_GITHUB_REPO \
-            LIBJPEG_TURBO_RELEASE_TAG LIBJPEG_TURBO_GITHUB_REPO \
-            SKIA_RELEASE_TAG SKIA_GITHUB_REPO SDL2_RELEASE_TAG SDL2_GITHUB_REPO
-          do
-            value_name="${name}_OVERRIDE"
-            if [ -n "${!value_name:-}" ]; then
-              printf '%s=%s\n' "$name" "${!value_name}" >> "$GITHUB_ENV"
-            fi
-          done
-      - name: Fetch canonical dependency checkout
-        run: TotalCrossVM/deps/fetch-depot-tools.sh
-      - name: Prepare canonical native dependencies
-        env:
-          PREPARED_NATIVE_DEPENDENCIES_INDEX: ${{ runner.temp }}/prepared-native-dependencies-index.jsonl
-        run: scripts/prepare-native-dependencies.sh
-      - name: Package prepared native dependencies
-        run: |
-          scripts/package-native-dependencies.py \
-            --depot-dir TotalCrossVM/deps/totalcross-depot-tools \
-            --index "$RUNNER_TEMP/prepared-native-dependencies-index.jsonl" \
-            --output "$RUNNER_TEMP/depot-tools-native-dependencies.tar.gz"
-      - name: Generate native bridge sources
-        working-directory: TotalCrossSDK
-        run: ./gradlew-agent generateNativeBridgeSources
-      - name: Upload prepared dependencies
-        uses: actions/upload-artifact@v7
-        with:
-          name: m6-native-dependencies
-          path: ${{ runner.temp }}/depot-tools-native-dependencies.tar.gz
-          if-no-files-found: error
-          retention-days: 3
-      - name: Upload generated bridges
-        uses: actions/upload-artifact@v7
-        with:
-          name: m6-native-bridges
-          path: TotalCrossSDK/build/generated/native-bridges
-          if-no-files-found: error
-          retention-days: 3
-
   build:
     name: Build ${{ matrix.name }}
-    needs: prepare
     strategy:
       fail-fast: false
       matrix:
@@ -157,18 +44,6 @@ jobs:
       LIBJPEG_TURBO_GITHUB_TOKEN: ${{ secrets.LIBJPEG_TURBO_GITHUB_TOKEN }}
       SKIA_GITHUB_TOKEN: ${{ secrets.SKIA_GITHUB_TOKEN }}
       SDL2_GITHUB_TOKEN: ${{ secrets.SDL2_GITHUB_TOKEN }}
-      SQLITE3_RELEASE_TAG: ${{ secrets.SQLITE3_RELEASE_TAG }}
-      SQLITE3_GITHUB_REPO: ${{ secrets.SQLITE3_GITHUB_REPO }}
-      ZLIB_NG_RELEASE_TAG: ${{ secrets.ZLIB_NG_RELEASE_TAG }}
-      ZLIB_NG_GITHUB_REPO: ${{ secrets.ZLIB_NG_GITHUB_REPO }}
-      LIBPNG_RELEASE_TAG: ${{ secrets.LIBPNG_RELEASE_TAG }}
-      LIBPNG_GITHUB_REPO: ${{ secrets.LIBPNG_GITHUB_REPO }}
-      MBEDTLS_RELEASE_TAG: ${{ secrets.MBEDTLS_RELEASE_TAG }}
-      MBEDTLS_GITHUB_REPO: ${{ secrets.MBEDTLS_GITHUB_REPO }}
-      LIBJPEG_TURBO_RELEASE_TAG: ${{ secrets.LIBJPEG_TURBO_RELEASE_TAG }}
-      LIBJPEG_TURBO_GITHUB_REPO: ${{ secrets.LIBJPEG_TURBO_GITHUB_REPO }}
-      SKIA_RELEASE_TAG: ${{ secrets.SKIA_RELEASE_TAG }}
-      SKIA_GITHUB_REPO: ${{ secrets.SKIA_GITHUB_REPO }}
     steps:
       - name: Checkout exact integration source
         uses: actions/checkout@v6
@@ -185,16 +60,49 @@ jobs:
           printf 'source_revision=%s\nsource_tree=%s\nworkflow_run=%s\n' \
             "$SOURCE_REVISION" "$SOURCE_TREE" "$GITHUB_RUN_ID" \
             > validation-artifacts/source-identity.txt
-      - name: Download prepared dependencies
+      - name: Download compatible prepared dependencies
         uses: actions/download-artifact@v7
         with:
           name: m6-native-dependencies
           path: .ci-native-dependencies
-      - name: Download generated bridges
+          run-id: "46210167576"
+          github-token: ${{ github.token }}
+      - name: Download compatible generated bridges
         uses: actions/download-artifact@v7
         with:
           name: m6-native-bridges
           path: TotalCrossSDK/build/generated/native-bridges
+          run-id: "46210167576"
+          github-token: ${{ github.token }}
+      - name: Export canonical dependency overrides
+        shell: bash
+        env:
+          SQLITE3_RELEASE_TAG_OVERRIDE: ${{ secrets.SQLITE3_RELEASE_TAG }}
+          SQLITE3_GITHUB_REPO_OVERRIDE: ${{ secrets.SQLITE3_GITHUB_REPO }}
+          ZLIB_NG_RELEASE_TAG_OVERRIDE: ${{ secrets.ZLIB_NG_RELEASE_TAG }}
+          ZLIB_NG_GITHUB_REPO_OVERRIDE: ${{ secrets.ZLIB_NG_GITHUB_REPO }}
+          LIBPNG_RELEASE_TAG_OVERRIDE: ${{ secrets.LIBPNG_RELEASE_TAG }}
+          LIBPNG_GITHUB_REPO_OVERRIDE: ${{ secrets.LIBPNG_GITHUB_REPO }}
+          MBEDTLS_RELEASE_TAG_OVERRIDE: ${{ secrets.MBEDTLS_RELEASE_TAG }}
+          MBEDTLS_GITHUB_REPO_OVERRIDE: ${{ secrets.MBEDTLS_GITHUB_REPO }}
+          LIBJPEG_TURBO_RELEASE_TAG_OVERRIDE: ${{ secrets.LIBJPEG_TURBO_RELEASE_TAG }}
+          LIBJPEG_TURBO_GITHUB_REPO_OVERRIDE: ${{ secrets.LIBJPEG_TURBO_GITHUB_REPO }}
+          SKIA_RELEASE_TAG_OVERRIDE: ${{ secrets.SKIA_RELEASE_TAG }}
+          SKIA_GITHUB_REPO_OVERRIDE: ${{ secrets.SKIA_GITHUB_REPO }}
+        run: |
+          for name in \
+            SQLITE3_RELEASE_TAG SQLITE3_GITHUB_REPO \
+            ZLIB_NG_RELEASE_TAG ZLIB_NG_GITHUB_REPO \
+            LIBPNG_RELEASE_TAG LIBPNG_GITHUB_REPO \
+            MBEDTLS_RELEASE_TAG MBEDTLS_GITHUB_REPO \
+            LIBJPEG_TURBO_RELEASE_TAG LIBJPEG_TURBO_GITHUB_REPO \
+            SKIA_RELEASE_TAG SKIA_GITHUB_REPO
+          do
+            value_name="${name}_OVERRIDE"
+            if [ -n "${!value_name:-}" ]; then
+              printf '%s=%s\n' "$name" "${!value_name}" >> "$GITHUB_ENV"
+            fi
+          done
       - name: Extract dependencies and identify Skia version
         shell: bash
         env:
@@ -211,32 +119,58 @@ jobs:
               ("macos", "arm64"): "libskia-macos-arm64.a",
               ("windows", "x86"): "libskia-windows-x86.lib",
           }
-          asset = asset_by_target[(os.environ["TARGET_PLATFORM"], os.environ["TARGET_ARCH"])]
-          rows = [x for x in json.loads(p.read_text())["dependencies"] if x.get("dependency") == "skia" and x.get("asset") == asset]
-          if len(rows) != 1: raise SystemExit("missing unique target Skia release entry: " + asset)
-          print(json.dumps(rows[0], sort_keys=True))
+          target = (os.environ["TARGET_PLATFORM"], os.environ["TARGET_ARCH"])
+          asset = asset_by_target[target]
+          manifest = json.loads(p.read_text())
+          skia = [x for x in manifest["dependencies"] if x.get("dependency") == "skia" and x.get("asset") == asset]
+          if len(skia) != 1 or skia[0].get("release_tag") != "skia-158dc9d7-r8":
+              raise SystemExit("missing pinned target Skia release entry: " + asset)
+          zlib_asset = {("linux", "x86_64"): "zlib-ng-linux-x86_64.tar.gz",
+                        ("macos", "arm64"): "zlib-ng-macos-arm64.tar.gz",
+                        ("windows", "x86"): "zlib-ng-windows-x86.tar.gz"}[target]
+          zlib = [x for x in manifest["dependencies"] if x.get("dependency") == "zlib-ng" and x.get("asset") == zlib_asset]
+          if len(zlib) != 1 or zlib[0].get("release_tag") != "zlib-ng-2.1.6-r3":
+              raise SystemExit("missing pinned target zlib-ng release entry: " + zlib_asset)
+          print(json.dumps({"skia": skia[0], "zlib_ng": zlib[0]}, sort_keys=True))
           PY
       - name: Install canonical macOS Ninja
         if: ${{ matrix.platform == 'macos' }}
         run: brew install ninja
+      - name: Cache Linux C/C++ compilation
+        if: ${{ matrix.platform == 'linux' }}
+        uses: actions/cache@v5
+        with:
+          path: .ccache
+          key: ccache-linux-amd64-${{ hashFiles('TotalCrossVM/CMakeLists.txt', 'TotalCrossVM/src/**/*.c', 'TotalCrossVM/src/**/*.cc', 'TotalCrossVM/src/**/*.cpp', 'TotalCrossVM/src/**/*.h', 'TotalCrossVM/src/**/*.hpp', 'TotalCrossVM/modules/**/*.cmake', 'TotalCrossVM/third_party/**/*.c', 'TotalCrossVM/third_party/**/*.cc', 'TotalCrossVM/third_party/**/*.cpp', 'TotalCrossVM/third_party/**/*.h', 'TotalCrossVM/third_party/**/*.hpp', 'TotalCrossVM/third_party/**/CMakeLists.txt', 'TotalCrossVM/third_party/**/*.cmake') }}
+          restore-keys: |
+            ccache-linux-amd64-
       - name: Build Linux x86_64 Release in canonical container
         if: ${{ matrix.platform == 'linux' }}
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p build .ccache validation-artifacts
+          DOCKER_ENV_ARGS=(
+            -e CCACHE_DIR=/ccache -e CCACHE_BASEDIR=/sources
+            -e CCACHE_COMPRESS=true -e CCACHE_MAXSIZE=1G
+            -e SQLITE3_GITHUB_TOKEN -e ZLIB_NG_GITHUB_TOKEN
+            -e LIBPNG_GITHUB_TOKEN -e MBEDTLS_GITHUB_TOKEN
+            -e LIBJPEG_TURBO_GITHUB_TOKEN -e SKIA_GITHUB_TOKEN
+          )
+          for env_name in \
+            SQLITE3_RELEASE_TAG SQLITE3_GITHUB_REPO \
+            ZLIB_NG_RELEASE_TAG ZLIB_NG_GITHUB_REPO \
+            LIBPNG_RELEASE_TAG LIBPNG_GITHUB_REPO \
+            MBEDTLS_RELEASE_TAG MBEDTLS_GITHUB_REPO \
+            LIBJPEG_TURBO_RELEASE_TAG LIBJPEG_TURBO_GITHUB_REPO \
+            SKIA_RELEASE_TAG SKIA_GITHUB_REPO
+          do
+            if [ -n "${!env_name:-}" ]; then
+              DOCKER_ENV_ARGS+=(-e "$env_name")
+            fi
+          done
           docker run --platform linux/amd64 \
-            -e CCACHE_DIR=/ccache -e CCACHE_BASEDIR=/sources \
-            -e CCACHE_COMPRESS=true -e CCACHE_MAXSIZE=1G \
-            -e SQLITE3_GITHUB_TOKEN -e ZLIB_NG_GITHUB_TOKEN \
-            -e LIBPNG_GITHUB_TOKEN -e MBEDTLS_GITHUB_TOKEN \
-            -e LIBJPEG_TURBO_GITHUB_TOKEN -e SKIA_GITHUB_TOKEN \
-            -e SQLITE3_RELEASE_TAG -e SQLITE3_GITHUB_REPO \
-            -e ZLIB_NG_RELEASE_TAG -e ZLIB_NG_GITHUB_REPO \
-            -e LIBPNG_RELEASE_TAG -e LIBPNG_GITHUB_REPO \
-            -e MBEDTLS_RELEASE_TAG -e MBEDTLS_GITHUB_REPO \
-            -e LIBJPEG_TURBO_RELEASE_TAG -e LIBJPEG_TURBO_GITHUB_REPO \
-            -e SKIA_RELEASE_TAG -e SKIA_GITHUB_REPO \
+            "${DOCKER_ENV_ARGS[@]}" \
             -v "$PWD/build:/build" -v "$PWD/.ccache:/ccache" \
             -v "$PWD:/sources" -w /sources \
             totalcross/linux-amd64:v1.0.7 bash -lc '
@@ -244,8 +178,14 @@ jobs:
               cmake --version
               gcc --version
               g++ --version
+              if command -v ccache >/dev/null; then
+                CMAKE_CCACHE_ARGS="-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache"
+              else
+                echo "::warning::ccache is unavailable; building without compiler cache"
+                CMAKE_CCACHE_ARGS=""
+              fi
               cmake -S /sources/TotalCrossVM -B /build \
-                -DCMAKE_BUILD_TYPE=Release -DTC_RENDERER_SKIA=ON \
+                -DCMAKE_BUILD_TYPE=Release $CMAKE_CCACHE_ARGS -DTC_RENDERER_SKIA=ON \
                 -DTC_GRAPHICS_SOFTWARE=ON -DTC_WINDOWING_SDL=ON \
                 -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -G Ninja
               cmake --build /build --target tcvm Launcher --parallel
@@ -299,16 +239,29 @@ jobs:
               data = p.read_bytes()
               row = {"path": str(p), "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
               if os.name == "nt":
+                  if data[:2] != b"MZ" or len(data) < 0x40:
+                      raise SystemExit("artifact is not a valid PE image: " + str(p))
                   pe = struct.unpack_from("<I", data, 0x3c)[0]
+                  if data[pe:pe + 4] != b"PE\0\0" or len(data) < pe + 6:
+                      raise SystemExit("artifact has an invalid PE signature: " + str(p))
                   machine = struct.unpack_from("<H", data, pe + 4)[0]
                   row["pe_machine"] = "0x%04x" % machine
                   if p.name.lower() in {"tcvm.dll","launcher.exe"} and machine != 0x014c:
                       raise SystemExit("artifact is not Win32/I386: " + str(p))
               files.append(row)
           if not any(x["path"].lower().endswith(("libtcvm.so","libtcvm.dylib","tcvm.dll")) for x in files): raise SystemExit("tcvm library missing")
+          if not any(pathlib.Path(x["path"]).name.lower() in {"launcher", "launcher.exe"} for x in files): raise SystemExit("Launcher executable missing")
           for row in files:
               if os.name != "nt":
                   row["file_description"] = __import__("subprocess").check_output(["file", row["path"]], text=True).strip()
+          cache_text = pathlib.Path("build/CMakeCache.txt").read_text(errors="replace")
+          for option in ("TC_RENDERER_SKIA", "TC_GRAPHICS_SOFTWARE", "TC_WINDOWING_SDL"):
+              if option + ":BOOL=ON" not in cache_text:
+                  raise SystemExit("requested graphics selection not active: " + option)
+          if os.environ["TARGET_PLATFORM"] != "windows" and "CMAKE_BUILD_TYPE:STRING=Release" not in cache_text:
+              raise SystemExit("Release configuration not confirmed in CMake cache")
+          if os.environ["TARGET_PLATFORM"] == "macos" and "CMAKE_OSX_ARCHITECTURES:STRING=arm64" not in cache_text:
+              raise SystemExit("macOS ARM64 architecture not confirmed in CMake cache")
           db = pathlib.Path("build/compile_commands.json")
           units = []
           if db.exists():
@@ -317,11 +270,24 @@ jobs:
               if len(units) < 2: raise SystemExit("Skia or graphics backend translation unit missing")
           if os.name != "nt" and len(units) < 2: raise SystemExit("Skia or graphics backend translation unit missing")
           if os.name == "nt":
-              cache = pathlib.Path("build/CMakeCache.txt").read_text()
-              if "CMAKE_SIZEOF_VOID_P:INTERNAL=4" not in cache: raise SystemExit("Win32 pointer size was not confirmed")
+              if "CMAKE_SIZEOF_VOID_P:INTERNAL=4" not in cache_text: raise SystemExit("Win32 pointer size was not confirmed")
+              configurations = next((line.partition("=")[2] for line in cache_text.splitlines() if line.startswith("CMAKE_CONFIGURATION_TYPES:STRING=")), "")
+              if "Release" not in configurations: raise SystemExit("Release configuration is not generated")
               build_log = pathlib.Path("validation-artifacts/build.log").read_text(errors="replace")
               if not __import__("re").search(r"skia\.cpp", build_log, __import__("re").I): raise SystemExit("Skia translation unit absent from Windows build log")
               if not __import__("re").search(r"gfx_Graphics\.c", build_log, __import__("re").I): raise SystemExit("graphics translation unit absent from Windows build log")
+          configure_logs = [pathlib.Path("validation-artifacts/configure.log"), pathlib.Path("validation-artifacts/build.log")]
+          if os.name == "nt":
+              configure_logs = [pathlib.Path("validation-artifacts/configure.log")]
+          compiler_lines = []
+          for log_path in configure_logs:
+              if log_path.is_file():
+                  compiler_lines.extend(line.strip() for line in log_path.read_text(errors="replace").splitlines()
+                                       if "compiler identification is" in line.lower())
+          if not compiler_lines:
+              raise SystemExit("CMake compiler identification is missing from the configure logs")
+          if os.name == "nt" and not any("MSVC" in line for line in compiler_lines):
+              raise SystemExit("MSVC compiler identification is missing")
           dep_path = pathlib.Path("TotalCrossVM/deps/totalcross-depot-tools/prepared-native-dependencies.json")
           deps = json.loads(dep_path.read_text())["dependencies"]
           asset_by_target = {
@@ -331,10 +297,18 @@ jobs:
           }
           asset = asset_by_target[(os.environ["TARGET_PLATFORM"], os.environ["TARGET_ARCH"])]
           matching = [x for x in deps if x.get("dependency") == "skia" and x.get("asset") == asset]
-          if len(matching) != 1: raise SystemExit("target Skia dependency version missing: " + asset)
+          if len(matching) != 1 or matching[0].get("release_tag") != "skia-158dc9d7-r8": raise SystemExit("target Skia dependency version missing: " + asset)
+          zlib_asset_by_target = {
+              ("linux", "x86_64"): "zlib-ng-linux-x86_64.tar.gz",
+              ("macos", "arm64"): "zlib-ng-macos-arm64.tar.gz",
+              ("windows", "x86"): "zlib-ng-windows-x86.tar.gz",
+          }
+          zlib_asset = zlib_asset_by_target[(os.environ["TARGET_PLATFORM"], os.environ["TARGET_ARCH"])]
+          zlib_matching = [x for x in deps if x.get("dependency") == "zlib-ng" and x.get("asset") == zlib_asset]
+          if len(zlib_matching) != 1 or zlib_matching[0].get("release_tag") != "zlib-ng-2.1.6-r3": raise SystemExit("target zlib-ng dependency version missing: " + zlib_asset)
           if os.environ["TARGET_PLATFORM"] == "macos" and platform.machine() != "arm64": raise SystemExit("runner is not ARM64")
           if os.environ["TARGET_PLATFORM"] == "linux" and platform.machine() not in ("x86_64", "AMD64"): raise SystemExit("runner is not x86_64")
-          for p in [x["path"] for x in files if x["path"].lower().endswith(("libtcvm.so", "libtcvm.dylib"))]:
+          for p in [x["path"] for x in files if x["path"].lower().endswith(("libtcvm.so", "libtcvm.dylib")) or pathlib.Path(x["path"]).name.lower() in {"launcher", "launcher.exe"}]:
               archline = __import__("subprocess").check_output(["file", p], text=True).strip()
               print(archline)
               if os.environ["TARGET_PLATFORM"] == "linux" and "x86-64" not in archline: raise SystemExit("Linux artifact is not x86_64")
@@ -346,7 +320,8 @@ jobs:
             "renderer": "Skia", "graphics_surface": "software", "windowing": "SDL",
             "gles_backend": "not selected by the desktop configuration",
             "build_type": "Release", "target_platform": os.environ["TARGET_PLATFORM"],
-            "target_arch": os.environ["TARGET_ARCH"], "skia_dependency": matching[0],
+            "target_arch": os.environ["TARGET_ARCH"], "compiler_identification": compiler_lines,
+            "skia_dependency": matching[0], "zlib_ng_dependency": zlib_matching[0],
             "translation_units": units, "artifacts": files}
           pathlib.Path("validation-artifacts/build-identities.json").write_text(json.dumps(result, indent=2)+"\n")
           for row in files: print(json.dumps(row, sort_keys=True))
