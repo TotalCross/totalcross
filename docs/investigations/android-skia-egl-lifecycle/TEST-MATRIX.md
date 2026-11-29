@@ -243,3 +243,24 @@ confirmed; new-image result remains BLOCKED.
 
 Detailed outcomes and artifact identities: `evidence/M6-boundary-b-api36-results.json`.
 Pixel counts, samples, and capture hashes: `evidence/M6-api36-pixel-assertions.json`.
+
+
+## Milestone 6 — Boundary C hosted non-Android compilation
+
+| Configuration | Expected coverage | Status |
+| --- | --- | --- |
+| Canonical dependency preparation | Pinned depot-tools, target Skia prebuilts, generated native bridges | PASS |
+| Linux x86_64 Release | Canonical Linux Docker image; Skia + software surface + SDL; compile/link | BLOCKED before compile |
+| macOS ARM64 Release | xcode-27; Skia + software surface + SDL; compile/link | BLOCKED before compile |
+| Windows Win32/I386 Release | VS 2022 `-A Win32`; Skia + software surface + SDL; PE checks | BLOCKED before compile |
+| `skia.cpp` and software graphics translation unit | Compile and link revised `initSkia()` return contract | NOT_RUN |
+| Desktop GLES/Skia path | Applicable backend coverage | NOT_APPLICABLE; desktop configs select SDL/software, not GLES |
+| Windows library/executable PE architecture | Confirm Win32/I386 artifacts | NOT_RUN; no artifacts produced |
+
+All three jobs stopped at CMake `AutoFetchZlibNg.cmake:27` because the temporary
+workflow exported empty release-tag variables. The prepared dependency artifact
+and pinned `deps.yml` contain zlib-ng `2.1.6-r3`; this is a workflow setup
+blocker, not a source compile result. Run IDs, job IDs, logs, Skia versions, and
+exact source identity are in `evidence/M6-boundary-c-workflow-results.json` and
+`evidence/M6-boundary-c-nonandroid-compatibility.md`. No further run was started
+after the experiment cutoff.

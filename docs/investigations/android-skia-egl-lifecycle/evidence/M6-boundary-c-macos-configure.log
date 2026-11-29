@@ -1,0 +1,27 @@
+-- The C compiler identification is AppleClang 21.0.0.21000334
+-- The CXX compiler identification is AppleClang 21.0.0.21000334
+-- Detecting C compiler ABI info
+-- Detecting C compiler ABI info - done
+-- Check for working C compiler: /usr/bin/cc - skipped
+-- Detecting C compile features
+-- Detecting C compile features - done
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: /usr/bin/c++ - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- TotalCross target OS: macos
+-- TotalCross CMake system: Darwin
+-- TotalCross generator: Ninja
+-- TotalCross processor: arm64
+-- TotalCross graphics: GLES=OFF, Software=ON
+-- TotalCross renderer: Skia=ON, Legacy=OFF
+-- TotalCross windowing: SDL=ON, Native=OFF
+CMake Error at deps/totalcross-depot-tools/zlib-ng/cmake/AutoFetchZlibNg.cmake:27 (message):
+  No zlib-ng release is pinned in deps.yml.  Set ZLIB_NG_RELEASE_TAG for an
+  explicit release handoff.
+Call Stack (most recent call first):
+  CMakeLists.txt:486 (tcvm_auto_fetch_zlibng)
+
+
+-- Configuring incomplete, errors occurred!

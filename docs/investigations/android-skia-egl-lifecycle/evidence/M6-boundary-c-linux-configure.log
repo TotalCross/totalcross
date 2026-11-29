@@ -1,0 +1,57 @@
+Unable to find image 'totalcross/linux-amd64:v1.0.7' locally
+v1.0.7: Pulling from totalcross/linux-amd64
+7c457f213c76: Pulling fs layer
+29ee9a73e271: Pulling fs layer
+1587d5abb0bb: Pulling fs layer
+1587d5abb0bb: Download complete
+7c457f213c76: Verifying Checksum
+7c457f213c76: Download complete
+7c457f213c76: Pull complete
+29ee9a73e271: Verifying Checksum
+29ee9a73e271: Download complete
+29ee9a73e271: Pull complete
+1587d5abb0bb: Pull complete
+Digest: sha256:d8917b7e05abd410dcf5ba640d686312ae6015af9b70076a2ed82007d11b766e
+Status: Downloaded newer image for totalcross/linux-amd64:v1.0.7
+mesg: ttyname failed: Inappropriate ioctl for device
+cmake version 3.25.2
+
+CMake suite maintained and supported by Kitware (kitware.com/cmake).
+gcc (Ubuntu 7.5.0-3ubuntu1~18.04) 7.5.0
+Copyright (C) 2017 Free Software Foundation, Inc.
+This is free software; see the source for copying conditions.  There is NO
+warranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+g++ (Ubuntu 7.5.0-3ubuntu1~18.04) 7.5.0
+Copyright (C) 2017 Free Software Foundation, Inc.
+This is free software; see the source for copying conditions.  There is NO
+warranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+-- The C compiler identification is GNU 7.5.0
+-- The CXX compiler identification is GNU 7.5.0
+-- Detecting C compiler ABI info
+-- Detecting C compiler ABI info - done
+-- Check for working C compiler: /usr/bin/cc - skipped
+-- Detecting C compile features
+-- Detecting C compile features - done
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: /usr/bin/c++ - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- TotalCross target OS: linux
+-- TotalCross CMake system: Linux
+-- TotalCross generator: Ninja
+-- TotalCross processor: x86_64
+-- TotalCross graphics: GLES=OFF, Software=ON
+-- TotalCross renderer: Skia=ON, Legacy=OFF
+-- TotalCross windowing: SDL=ON, Native=OFF
+CMake Error at deps/totalcross-depot-tools/zlib-ng/cmake/AutoFetchZlibNg.cmake:27 (message):
+  No zlib-ng release is pinned in deps.yml.  Set ZLIB_NG_RELEASE_TAG for an
+  explicit release handoff.
+Call Stack (most recent call first):
+  CMakeLists.txt:486 (tcvm_auto_fetch_zlibng)
+
+
+-- Configuring incomplete, errors occurred!
+See also "/build/CMakeFiles/CMakeOutput.log".

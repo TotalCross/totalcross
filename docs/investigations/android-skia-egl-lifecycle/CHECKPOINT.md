@@ -7,13 +7,15 @@ SPDX-License-Identifier: LGPL-2.1-only
 
 ## Current milestone
 
-Milestone 6 Boundary B reached its authorized execution checkpoint. The clean
-integration branch build, focused grant-in-place flows, marker filesystem
-assertion, retained/shared rendering, cleanup policy test, and probe compilation
-passed. Exact-customer filesystem operation, new-image interaction/rendering,
-graceful termination, and direct default-off EGL replacement proof remain
-blocked or unrun as recorded in `evidence/M6-boundary-b-api36-validation.md`.
-Stop here and wait for explicit review; do not begin Boundary C.
+Milestone 6 Boundary C is paused at a hosted workflow configuration blocker.
+The exact integration revision was prepared on hosted CI, but Linux x86_64,
+macOS ARM64, and Windows Win32 all stopped during CMake configuration before
+compilation or linking. Empty dependency-release environment overrides in the
+temporary validation workflow masked the pinned zlib-ng release. No production
+source change was made; the clean integration branch remains unchanged. See
+`evidence/M6-boundary-c-nonandroid-compatibility.md` and
+`evidence/M6-boundary-c-workflow-results.json`. Preserve the current runs and
+wait before resuming Boundary C; do not begin Boundary D.
 
 ## Completed sub-milestones
 
@@ -256,3 +258,19 @@ and regression results are in `evidence/M6-boundary-b-api36-results.json`,
 `evidence/M6-boundary-b-api36-validation.md`. This checkpoint does not prove
 EGL replacement in the default-off configuration. Await explicit authorization
 before Boundary C.
+
+
+## M6 Boundary C: hosted compilation blocker
+
+Hosted dependency preparation and generated bridges passed from integration
+revision `3a200e50cb9a2a49e7f95a68377a45cf938433f8` (tree
+`8408893fb78fc5f64afef04211aeda61d19228cf`). The final platform run was
+46210167576; all three platform jobs stopped at CMake's zlib-ng release lookup
+because the isolated workflow passed empty `ZLIB_NG_RELEASE_TAG` values. The
+prepared dependency manifest confirms pin `zlib-ng-2.1.6-r3`. No source
+translation unit compiled, no binary artifact was produced, and no production
+changes were made. Earlier temporary-workflow failures and all job IDs are
+indexed in `evidence/M6-boundary-c-workflow-results.json`. The temporary branch
+remains separate from the clean integration branch. Resume by correcting its
+conditional dependency override handling, then rerun only these three hosted
+targets.

@@ -1,0 +1,28 @@
+-- Selecting Windows SDK version 10.0.26100.0 to target Windows 10.0.20348.
+-- The C compiler identification is MSVC 19.44.35230.0
+-- The CXX compiler identification is MSVC 19.44.35230.0
+-- Detecting C compiler ABI info
+-- Detecting C compiler ABI info - done
+-- Check for working C compiler: C:/Program Files/Microsoft Visual Studio/2022/Enterprise/VC/Tools/MSVC/14.44.35207/bin/Hostx64/x86/cl.exe - skipped
+-- Detecting C compile features
+-- Detecting C compile features - done
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: C:/Program Files/Microsoft Visual Studio/2022/Enterprise/VC/Tools/MSVC/14.44.35207/bin/Hostx64/x86/cl.exe - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- TotalCross target OS: windows
+-- TotalCross CMake system: Windows
+-- TotalCross generator: Visual Studio 17 2022
+-- TotalCross processor: AMD64
+-- TotalCross graphics: GLES=OFF, Software=ON
+-- TotalCross renderer: Skia=ON, Legacy=OFF
+-- TotalCross windowing: SDL=ON, Native=OFF
+CMake Error at deps/totalcross-depot-tools/zlib-ng/cmake/AutoFetchZlibNg.cmake:27 (message):
+  No zlib-ng release is pinned in deps.yml.  Set ZLIB_NG_RELEASE_TAG for an
+  explicit release handoff.
+Call Stack (most recent call first):
+  CMakeLists.txt:486 (tcvm_auto_fetch_zlibng)
+
+
+-- Configuring incomplete, errors occurred!

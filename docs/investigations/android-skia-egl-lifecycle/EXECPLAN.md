@@ -90,6 +90,12 @@ FINAL-REPORT.md is completed only at final consolidation.
   interaction, graceful termination, and direct default-off EGL replacement
   were blocked or not run. See evidence/M6-boundary-b-api36-validation.md.
   Pause for review before Boundary C.
+- [ ] (2026-11-29) Authorized M6 Boundary C hosted non-Android slice is
+  blocked at CMake configure on Linux x86_64, macOS ARM64, and Windows Win32.
+  The temporary workflow supplied empty release-tag values despite the pinned
+  zlib-ng dependency; no changed source compiled or linked. Preserve run
+  46210167576 and correct only the isolated workflow on resume. See
+  evidence/M6-boundary-c-nonandroid-compatibility.md. Pause before Boundary D.
 - [ ] Milestone 6: reconcile remaining evidence, finish FINAL-REPORT.md, and
   verify the remote branch only after explicit approval.
 

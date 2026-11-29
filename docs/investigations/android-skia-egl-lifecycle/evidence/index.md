@@ -109,6 +109,16 @@ API 36 hardware-accelerated emulator. Provenance, per-case outcomes, disabled
 test hooks, customer/marker grant-in-place results, retained/shared rendering,
 and regression checks are in `M6-boundary-b-api36-validation.md` and
 `M6-boundary-b-api36-results.json`. Exact RGB24 counts, samples, and screenshot
-identities are in `M6-api36-pixel-assertions.json`; three orientation orientation captures and the bounded-tap follow-up are
+identities are in `M6-api36-pixel-assertions.json`; three orientation captures and the bounded-tap follow-up are
 `M6-api36-default-off-*.png`. Newly created-image interaction and direct
 EGL replacement proof were not established.
+
+
+M6 Boundary C used hosted workflow run 46210167576 for integration revision
+`3a200e50cb9a2a49e7f95a68377a45cf938433f8`. Canonical dependency and bridge
+preparation passed; the Linux, macOS, and Win32 jobs were blocked before
+compilation by empty release-tag variables in the temporary workflow. See
+`M6-boundary-c-nonandroid-compatibility.md` and
+`M6-boundary-c-workflow-results.json`. Full CMake/toolchain logs and source
+identity are `M6-boundary-c-*.log` and `M6-boundary-c-source-identity.txt`.
+No compile/link result or Windows PE artifact was produced.

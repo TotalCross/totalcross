@@ -1,0 +1,162 @@
+{
+  "boundary": "M6-C",
+  "workflow_name": "M6 Boundary C non-Android Skia compatibility",
+  "integration_branch": "fix/android-skia-egl-surface-lifecycle-pr",
+  "integration_revision": "3a200e50cb9a2a49e7f95a68377a45cf938433f8",
+  "integration_tree": "8408893fb78fc5f64afef04211aeda61d19228cf",
+  "investigation_branch_before_checkpoint_commit": "fix/android-skia-egl-surface-lifecycle",
+  "investigation_checkpoint_before_boundary": "c4ee619352be17324f9ba91d8be2a16a2957b54e",
+  "temporary_workflow_branch": "codex/m6-boundary-c-ci-validation",
+  "temporary_workflow_head": "0bfc9be48345b13f89609f9bf66de7910109348a",
+  "source_identity_verified_in_ci": true,
+  "dependency_preparation": {
+    "status": "PASS",
+    "runner": "ubuntu-22.04",
+    "depot_tools_revision": "0fd3c98727c87a441bc9c8d2c8dd2b731ef0861a",
+    "generated_native_bridges": "PASS",
+    "sdk_jar": "NOT_REQUIRED for native CMake VM compilation"
+  },
+  "dependencies": {
+    "skia_release": "skia-158dc9d7-r8",
+    "skia_assets": [
+      {
+        "platform": "linux-x86_64",
+        "asset": "libskia-linux-x86_64.a",
+        "sha256": "cf91ad98d7f20365245cb2aa84dce825402b2838c05dee8d6d2b9cdbf076f8c3"
+      },
+      {
+        "platform": "macos-arm64",
+        "asset": "libskia-macos-arm64.a",
+        "sha256": "f2a6158c3df3eb00fc115a14d727f9000b2bd738f031ed06b6c62179a6135238"
+      },
+      {
+        "platform": "windows-win32",
+        "asset": "libskia-windows-x86.lib",
+        "sha256": "27d9a34f721340d5bf45181fc087568022433683830cd8526ceb38b857f27d3a"
+      }
+    ],
+    "zlib_ng_release": "zlib-ng-2.1.6-r3",
+    "zlib_ng_assets": [
+      {
+        "platform": "linux-x86_64",
+        "sha256": "a79098d8e04afc554833a9a273cd5b10ba5130e2253752d94d2cbb311a015262"
+      },
+      {
+        "platform": "macos-arm64",
+        "sha256": "5136c28c013160b8a80ac202b37e4ffb1f9a2a4c5e41c98df7d8bcc06f168e86"
+      },
+      {
+        "platform": "windows-win32",
+        "sha256": "6ec8f8e2727a2fb9bd94181fc087568022433683830cd8526ceb38b857f27d3a"
+      }
+    ]
+  },
+  "requested_targets": [
+    {
+      "name": "Linux x86_64",
+      "status": "BLOCKED",
+      "run_id": 46210167576,
+      "job_id": 141182076496,
+      "runner": "ubuntu-22.04 + totalcross/linux-amd64:v1.0.7",
+      "toolchain": "GNU 7.5.0 in canonical container",
+      "cmake_configuration": "Release; Skia; software surface; SDL; x86_64",
+      "result": "CMake configure stopped in AutoFetchZlibNg.cmake before compile/link. No binary produced."
+    },
+    {
+      "name": "macOS ARM64",
+      "status": "BLOCKED",
+      "run_id": 46210167576,
+      "job_id": 141182076501,
+      "runner": "xcode-27",
+      "toolchain": "AppleClang 21.0.0.21000334; Ninja",
+      "cmake_configuration": "Release; arm64; Skia; software surface; SDL",
+      "result": "CMake configure stopped in AutoFetchZlibNg.cmake before compile/link. No binary produced."
+    },
+    {
+      "name": "Windows Win32/I386",
+      "status": "BLOCKED",
+      "run_id": 46210167576,
+      "job_id": 141182076474,
+      "runner": "windows-2022",
+      "toolchain": "Visual Studio 17 2022; MSVC 19.44.35230.0",
+      "cmake_configuration": "Release; -A Win32; Skia; software surface; SDL",
+      "result": "CMake configure stopped in AutoFetchZlibNg.cmake before compile/link. No binary produced; target architecture was not verified from artifacts."
+    }
+  ],
+  "coverage": {
+    "skia_translation_unit": "NOT_RUN; configure failed before compilation",
+    "software_backend_initSkia_caller": "NOT_RUN; configure failed before compilation",
+    "desktop_gles_skia": "NOT_APPLICABLE; requested desktop configurations select SDL plus software surface, not GLES",
+    "windows_pe_architecture": "NOT_RUN; no executable/library artifacts"
+  },
+  "failure_classification": {
+    "category": "temporary workflow configuration failure",
+    "not_evidence_of": "integration-source defect, master regression, compiler/linker failure, or hosted runner failure",
+    "evidence": "CI job env explicitly exposed empty ZLIB_NG_RELEASE_TAG; AutoFetchZlibNg treats the defined-but-empty environment value as authoritative. The prepared manifest and deps.yml pin zlib-ng-2.1.6-r3."
+  },
+  "diagnostic": "CMake Error at deps/totalcross-depot-tools/zlib-ng/cmake/AutoFetchZlibNg.cmake:27: No zlib-ng release is pinned in deps.yml. Set ZLIB_NG_RELEASE_TAG for an explicit release handoff.",
+  "resulting_build_artifacts": [],
+  "workflow_attempts": [
+    {
+      "run_id": 46209531079,
+      "head_sha": "558d15a8e75f11f686a778379afbe28dae2ed904",
+      "status": "FAIL",
+      "url": "https://github.com/TotalCross/totalcross/actions/runs/46209531079",
+      "prepare_job_id": 141179860109,
+      "platform_jobs": {
+        "linux": 141180144562,
+        "windows": 141180144566,
+        "macos": 141180144571
+      },
+      "cause": "Initial target lookup expected platform fields absent from the canonical prepared dependency manifest; failed before CMake."
+    },
+    {
+      "run_id": 46209791266,
+      "head_sha": "791089cab8a145e31f5da330c1710077d06dbf04",
+      "status": "CANCELLED",
+      "url": "https://github.com/TotalCross/totalcross/actions/runs/46209791266",
+      "prepare_job_id": 141180695415,
+      "platform_jobs": {
+        "windows": 141180954823,
+        "linux": 141180954826,
+        "macos": 141180954853
+      },
+      "cause": "Cancelled during dependency preparation after another manifest assumption was found; no builds started."
+    },
+    {
+      "run_id": 46209895492,
+      "head_sha": "c2d81dc0a557a5aea88762e14ce7af5c3b1ec46c",
+      "status": "FAIL",
+      "url": "https://github.com/TotalCross/totalcross/actions/runs/46209895492",
+      "prepare_job_id": 141181023760,
+      "platform_jobs": {
+        "windows": 141181309702,
+        "linux": 141181309736,
+        "macos": 141181309745
+      },
+      "cause": "Temporary workflow Python mapping syntax error on Linux/macOS and Windows archive extraction failure; no compilation started."
+    },
+    {
+      "run_id": 46210167576,
+      "head_sha": "0bfc9be48345b13f89609f9bf66de7910109348a",
+      "status": "FAIL",
+      "url": "https://github.com/TotalCross/totalcross/actions/runs/46210167576",
+      "prepare_job_id": 141181877862,
+      "platform_jobs": {
+        "windows": 141182076474,
+        "linux": 141182076496,
+        "macos": 141182076501
+      },
+      "cause": "All platforms reached CMake but stopped before compilation because the temporary workflow set empty dependency release-tag environment variables."
+    }
+  ],
+  "artifact_log_sha256": {
+    "linux_configure": "a75f2cee5505080984ef51ab8aec60279c1e58cca2851af5fc8b8a919cadc1ab",
+    "macos_configure": "23c0f62c46ada68ff8688529717722fb82cad9def46d77e1ccaf400642b44ab7",
+    "macos_toolchain": "653f1a5206c2488c78a6acae85989719fde8e5deddedfc40f9da1a416550cd10",
+    "windows_configure": "44b215f42f294188beed57ba97af8e26bf185eecf8f5cb27370fc6392ea9d739",
+    "windows_toolchain": "f6e81c2559f3ce00c5fdad01d7b226c301f5d6b07ee04f65db6dbfdc1cc5970b",
+    "source_identity": "b7117c7b2121b21fa9f6ff42e66600fdb53982f77b96d65555b9803e900dcd83"
+  },
+  "next_action": "On an explicitly resumed Boundary C interval, update only the isolated temporary workflow to use canonical conditional non-empty dependency overrides (and pass release variables into Docker only when populated), then run the three target jobs from the same exact integration SHA. Do not modify the integration branch."
+}
