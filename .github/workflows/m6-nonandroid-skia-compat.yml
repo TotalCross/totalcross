@@ -206,8 +206,9 @@ jobs:
           python3 - <<'PY'
           import json, os, pathlib
           p = pathlib.Path("TotalCrossVM/deps/totalcross-depot-tools/prepared-native-dependencies.json")
-          rows = [x for x in json.loads(p.read_text())["dependencies"] if x.get("dependency") == "skia" and (x.get("platform"), x.get("arch")) == (os.environ["TARGET_PLATFORM"], os.environ["TARGET_ARCH"])]
-          if len(rows) != 1: raise SystemExit("missing unique target Skia release entry")
+          asset = {("linux", "x86_64"): "libskia-linux-x86_64.a", ("macos", "arm64"): "libskia-macos-arm64.a", ("windows", "x86"): "libskia-windows-x86.lib")[(os.environ["TARGET_PLATFORM"], os.environ["TARGET_ARCH"])]
+          rows = [x for x in json.loads(p.read_text())["dependencies"] if x.get("dependency") == "skia" and x.get("asset") == asset]
+          if len(rows) != 1: raise SystemExit("missing unique target Skia release entry: " + asset)
           print(json.dumps(rows[0], sort_keys=True))
           PY
       - name: Install canonical macOS Ninja
@@ -328,9 +329,11 @@ jobs:
               if os.environ["TARGET_PLATFORM"] == "linux" and "x86-64" not in archline: raise SystemExit("Linux artifact is not x86_64")
               if os.environ["TARGET_PLATFORM"] == "macos" and "arm64" not in archline: raise SystemExit("macOS artifact is not arm64")
           result = {"target": os.environ["TARGET_NAME"], "runner_os": os.environ["RUNNER_OS"],
+            "runner_image": os.environ.get("ImageOS", "unknown"), "runner_image_version": os.environ.get("ImageVersion", "unknown"),
             "runner_arch": platform.machine(), "workflow_run": os.environ["GITHUB_RUN_ID"],
             "source_revision": os.environ["SOURCE_REVISION"], "source_tree": os.environ["SOURCE_TREE"],
             "renderer": "Skia", "graphics_surface": "software", "windowing": "SDL",
+            "gles_backend": "not selected by the desktop configuration",
             "build_type": "Release", "target_platform": os.environ["TARGET_PLATFORM"],
             "target_arch": os.environ["TARGET_ARCH"], "skia_dependency": matching[0],
             "translation_units": units, "artifacts": files}
