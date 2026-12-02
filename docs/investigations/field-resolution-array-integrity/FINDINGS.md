@@ -17,7 +17,7 @@ SPDX-License-Identifier: LGPL-2.1-only
 
 - JavaSE minimal: PASS. Four repeated writes preserve both array identities, lengths, values, and count.
 - Current, v7.2.2, and issue-era converters: PASS for a TCZ whose nested `State` has `instance=(1 int, 2 object refs, 1 v64)` and owner/name references for `count`, `names`, `values`, and `lastValue`.
-- The issue-era source is a converter/metadata control only. Its native runtime was not run, so it is not a historical runtime positive control.
+- The issue-era source is a converter/metadata control. Its native runtime was attempted, but startup failed before field/array assertions, so it is not a historical positive control.
 - A JavaSE `MemorySampler` reference shaped after the historical benchmark passes repeated sampling. The same shape converts with six instance arrays, `count`, and three long scalars categorized correctly.
 
 ## M2 — Structural isolation
@@ -39,13 +39,21 @@ SPDX-License-Identifier: LGPL-2.1-only
 - macOS ARM64: PASS, normal and symlink launches; both emitted the field-array and startup-complete markers.
 - Windows Win32/I386: PASS, deployed process exited 0, wrote the field-array completion marker, and loaded a `tcvm.dll` whose SHA-256 matched the canonical Windows build artifact.
 - A second manual dispatch, run `46845369669` at commit `1074553e020bc9c49ba3f39bbffe3dc7c252bfdc`, confirmed the explicit `field-array-validation=true` route; all three runtime jobs passed again.
+- PR #585's final head `a86f510bb853bab6ca357cfb33ebe26552269547` passed focused run `46933025713`. Linux passed five path cases and its forced-failure control; macOS ARM64 passed normal/symlink cases and forced failure; Windows Win32/I386 passed normal and forced-failure runs, with the canonical and deployed VM/launcher/probe identified as PE32/I386 and the deployed VM hash matching its canonical artifact. Android, iOS, Linux ARM, and legacy Windows were skipped.
 - No missing field, bad array length, wrong field value, or process failure occurred in those probes. Consequently there is no failing live symbol/index/offset or object header to instrument; the runtime binding cache and invalid-length cause remain undetermined.
+
+### Historical benchmark attempt
+
+- Hosted run `46933669138` verified the old Actions run/artifact identities and the current build provenance, then compiled and deployed the exact benchmark source revision `eedbf3338833d71b8d8210b95c6c027553b40680` using the archived SDK. This kept the same historical app package for the old and current native runtimes.
+- The issue-era native app stopped in `Resources.uiStyleChanged` while creating `device/chime.mp3` (`IOException`, error code 13). The log then showed `free(): invalid pointer` and the app's self-test controller reported exit 34304. Because startup did not reach the self-test field/array assertions, this is not a #465 reproduction.
+- The current native VM with the issue-era deployment exited 118 with `ClassNotFoundException: totalcross.sys.runtime.RuntimeConfigurationStartup`, an SDK/runtime compatibility mismatch. It did not reach the field/array assertions either.
+- Both historical comparisons are therefore BLOCKED at application startup. The setup failures provide no evidence for field lookup, array length, object identity, exception-frame, or GC hypotheses. See `evidence/INDEX.md` for the exact logs and hashes.
 
 ## M5 — Candidate correction and regression coverage
 
 - No converter, VM, GC, or product-runtime correction was made.
-- The existing hosted native-startup probe now exercises the nested benchmark-shaped fields, six arrays, two instances, repeated writes, neighboring long scalars, and static state. It checks exact lengths, identities, and values and writes a completion marker for Win32 GUI-subsystem execution.
-- The existing Linux, macOS, and Windows CI validators consume the probe. All passed in run `46844026769`. The original full benchmark and historical native artifact were not run.
+- Draft PR #585 contains the permanent native-startup probe and Linux, macOS, and Windows validators for nested benchmark-shaped fields, six arrays, two instances, repeated writes, neighboring long scalars, static state, and failure propagation. Its final head passed hosted run `46933025713` on Linux x86_64, macOS ARM64, and Windows Win32/I386.
+- The investigation branch retains its evidence and manual historical reproduction workflow. It does not carry the permanent probe/validator changes from PR #585.
 
 ## M6 — Dependency and overlap assessment
 
@@ -70,3 +78,10 @@ SPDX-License-Identifier: LGPL-2.1-only
 - Confirmed: tested JavaSE and converter/TCZ paths preserve field categories and symbols across all three source revisions.
 - Not confirmed: runtime field resolution, invalid array state, and post-exception failures.
 - No product fix or root cause is claimed.
+
+## PR #585 homologation
+
+- PR #585 is open, draft, and mergeable at `a86f510bb853bab6ca357cfb33ebe26552269547`. Its exact-head focused workflow dispatch `46933025713` passed all SDK/native build, deployed-runtime, and forced-failure jobs for Linux x86_64, macOS ARM64, and Windows Win32/I386.
+- The commit messages use `[skip ci]`; `gh pr checks 585` reports no PR checks. The manual dispatch validates the head but does not attach a normal PR check suite. Keep the draft state for maintainer review.
+- `git merge-tree --write-tree origin/pr/569 HEAD` completed without conflicts at tree `1dee6cf917a173e37931442e46af20e765d25f9e`. PR #569's Linux PNG addition is compatible with the field-marker assertion placement. #584's long-constant correction and #583's POSIX-worker work remain separate; no candidate code was imported from them.
+- Recommended review disposition: `APPROVE_WITH_LIMITATIONS` for the focused test/CI scope, with the missing PR check suite and intentionally skipped Android/iOS validation recorded. This is not a product fix for #465.
