@@ -166,27 +166,40 @@ jobs:
         PY
 
         run_reproduction() {
-          label="$1"
-          artifact_root="$2"
-          output="${RUNNER_TEMP}/historical-issue465/${label}"
-          sdk="${artifact_root}/sdk-build/build/TotalCross"
-          native="${artifact_root}/linux-amd64"
-          classes="${output}/classes"
-          deploy_root="${output}/deployed"
-          result_root="${output}/self-test"
-          mkdir -p "${classes}" "${deploy_root}"
+          local label="$1"
+          local artifact_root="$2"
+          local output="${RUNNER_TEMP}/historical-issue465/${label}"
+          local sdk="${artifact_root}/sdk-build/build/TotalCross"
+          local native="${artifact_root}/linux-amd64"
+          local classes="${output}/classes"
+          local deploy_root="${output}/deployed"
+          local result_root="${output}/self-test"
+          local stage_log="${evidence_dir}/${label}-stages.log"
+          printf 'start\n' > "${stage_log}"
+          mkdir -p "${classes}" "${deploy_root}" || return 1
           classpath="${sdk}/dist/totalcross-sdk.jar:${sdk}/dist/libs/*"
 
-          mkdir -p "${sdk}/dist/vm/linux" "${sdk}/etc/launchers/linux"
-          cp "${native}/libtcvm.so" "${sdk}/dist/vm/linux/libtcvm.so" || return 1
-          cp "${native}/Launcher" "${sdk}/etc/launchers/linux/Launcher" || return 1
+          mkdir -p "${sdk}/dist/vm/linux" "${sdk}/etc/launchers/linux" || {
+            echo 'failed to prepare canonical SDK launcher paths' >> "${stage_log}"
+            return 1
+          }
+          cp "${native}/libtcvm.so" "${sdk}/dist/vm/linux/libtcvm.so" || {
+            echo 'failed to stage canonical VM in the SDK' >> "${stage_log}"
+            return 1
+          }
+          cp "${native}/Launcher" "${sdk}/etc/launchers/linux/Launcher" || {
+            echo 'failed to stage canonical launcher in the SDK' >> "${stage_log}"
+            return 1
+          }
           chmod +x "${sdk}/etc/launchers/linux/Launcher" || return 1
+          printf 'sdk-native-staged\n' >> "${stage_log}"
 
           javac --release 8 -cp "${classpath}" -d "${classes}" \
             "${support_source}" "${app_source}" > "${evidence_dir}/${label}-compile.log" 2>&1 || {
               tail -80 "${evidence_dir}/${label}-compile.log" >&2
               return 1
             }
+          printf 'compiled\n' >> "${stage_log}"
           jar cf "${output}/ImageScrollRealWorkloadBenchmarkApp.jar" -C "${classes}" . || return 1
           TOTALCROSS3_HOME="${sdk}" java -cp "${classpath}" tc.Deploy \
             "${output}/ImageScrollRealWorkloadBenchmarkApp.jar" -linux /p /n \
@@ -195,11 +208,14 @@ jobs:
               tail -80 "${evidence_dir}/${label}-deploy.log" >&2
               return 1
             }
+          printf 'deployed\n' >> "${stage_log}"
 
           install="${deploy_root}/install/linux"
           executable="${install}/ImageScrollRealWorkloadBenchmarkApp"
           test -x "${executable}" || return 1
           mkdir -p "${install}/device" || return 1
+          chmod u+rwx "${install}/device" || return 1
+          touch "${install}/device/chime.mp3" || return 1
           cp "${native}/libtcvm.so" "${install}/libtcvm.so" || return 1
           cp "${native}/Launcher" "${install}/Launcher" || return 1
           chmod +x "${install}/Launcher" || return 1
@@ -218,6 +234,7 @@ jobs:
           else
             status=$?
           fi
+          printf 'runtime-exit=%s\n' "${status}" >> "${stage_log}"
           if [ "${status}" -ne 0 ]; then
             tail -100 "${evidence_dir}/${label}-runtime.log" >&2
             printf '%s runtime exit=%s\n' "${label}" "${status}" >&2
