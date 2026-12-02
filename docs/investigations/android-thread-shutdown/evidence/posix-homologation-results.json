@@ -1,0 +1,96 @@
+{
+  "recommendation": "APPROVE_WITH_LIMITATIONS",
+  "startedUtc": "2026-12-02T16:23:23Z",
+  "completedUtc": "2026-12-02T18:52:05Z",
+  "base": {
+    "masterCommit": "6beef491f28c63aa364d3661dd5c37ccff01fb0d",
+    "masterTree": "9ddcd0275dad076260e3a60169ab1da870351252"
+  },
+  "candidate": {
+    "productCommit": "8c791d79e8400aa039cf3e1bcd7963db287a0269",
+    "finalPrHead": "a34e40194e42633f7e1e14241081e394b973c4e8",
+    "finalHeadProductDelta": "workflow_dispatch trigger only",
+    "pr": 583,
+    "state": "open-draft"
+  },
+  "android": {
+    "device": "emulator-5554; API 30 / Android 11; ARM64; Apple Silicon host",
+    "candidateAabSha256": "cdd2ce93db4b44a5783b100ef12bccfd3c76ccd655e50ca4d93c8fc9fccf7f35",
+    "probeApkSha256": "5aadf68446e1dbaeee852abcbfbdd3efee781e15cf0068c04fae8f4f0d326084",
+    "normalPersistenceCycles": 11,
+    "file": {
+      "sizeBytes": 65553,
+      "sha256": "1f0d3fdddd45f0983fb7c054c661f5f5b17efcd619ef782ae511cfad6bf17a2e",
+      "result": "PASS"
+    },
+    "sqlite": {
+      "integrityCheck": "ok",
+      "committedRow": [1, "worker-shutdown-committed"],
+      "result": "PASS"
+    },
+    "cases": {
+      "activeWriteFlushCloseAndCommitDuringDrain": "PASS",
+      "workerRequestedExit": "PASS",
+      "twoConcurrentExitRequests": "PASS",
+      "rapidAndNestedWorkers": "PASS: 8 churn + 8 nested workers",
+      "gcPressure": "PASS: Vm.gc() before shutdown",
+      "admissionRace": "PASS: up to 4096 attempted starts; admission rejected at attempt 117 after shutdown",
+      "normalSettingsRestart": "PASS",
+      "finalizer": "PASS: marker observed in baseline, worker-requested, concurrent-exit, and admission-race runs",
+      "timeout": {
+        "result": "PASS",
+        "elapsedSeconds": 2.181,
+        "partialFileBytes": 17,
+        "workerReleased": false,
+        "sqliteRecovery": "integrity ok; prior committed row retained",
+        "settingsAfterRestart": "prior committed setting retained",
+        "androidExitStatus": "Existing System.exit(3) path; native status not independently exposed"
+      },
+      "externalStorageGrant": "PASS",
+      "externalStorageDenial": "PASS: app-op/UI denied; Error Code 1, Operation not permitted (EPERM); no external file created"
+    },
+    "evidenceRoot": "/tmp/posix-worker-shutdown-homologation/android-final-run/"
+  },
+  "backgroundForegroundIntegration": {
+    "result": "PASS",
+    "disposableOnly": true,
+    "pr571Head": "3a200e50cb9a2a49e7f95a68377a45cf938433f8",
+    "pr573Head": "75ddcf43065bed7fa052bcbc913371c362b3f63c",
+    "integrationApkSha256": "d05cebb7629e8860e95a84d598b8b203f3999e12269e04c0ff8c7cf76dc17f11",
+    "integrationAabSha256": "5fb48d41db594714b54a66d9e3038f6aa01681cd0d01e9c9769a4e6fa6f9661e",
+    "resultNotes": "onMinimize/onRestore callbacks observed; worker drained after foreground restore; exact file/SQLite persistence; no graphics crash. No PR #571/#573 changes were pushed to PR #583.",
+    "evidenceRoot": "/tmp/posix-worker-shutdown-homologation/android-graphics-integration-probe/background-foreground-run/"
+  },
+  "hostedWorkflows": [
+    {
+      "name": "Merge flow",
+      "runId": 46937956085,
+      "url": "https://github.com/TotalCross/totalcross/actions/runs/46937956085",
+      "headSha": "8c791d79e8400aa039cf3e1bcd7963db287a0269",
+      "result": "PASS",
+      "coverage": "SDK/native bridges; Android; Linux x86_64, ARM64, ARM32; macOS ARM64; Windows Win32/I386; iOS",
+      "skipped": "linux-arm32v7-cross (intentionally disabled in canonical workflow)"
+    },
+    {
+      "name": "Native startup regression",
+      "runId": 46938095297,
+      "url": "https://github.com/TotalCross/totalcross/actions/runs/46938095297",
+      "headSha": "a34e40194e42633f7e1e14241081e394b973c4e8",
+      "result": "PASS",
+      "coverage": "canonical Linux x86_64 and macOS ARM64 builds; deployed Linux/macOS worker shutdown and timeout validators; Linux helper contract"
+    }
+  ],
+  "limitations": [
+    "Windows Win32/I386 runtime was not run; the existing backend is unchanged and its compile path passed.",
+    "Pthread create/join fault injection and embedded-host unload/repeated-start runtime scenarios were not run.",
+    "The POSIX lifecycle selector is OS-derived, so no separately configurable POSIX-off build exists; the inactive Windows/I386 path compiled.",
+    "The two-second grace and timeout policy need maintainer acceptance; Android used its existing System.exit(3) path and did not expose a separately asserted native status.",
+    "Issue #432's broader thread/context/GC safety is outside this PR."
+  ],
+  "localBuildLogs": {
+    "sdk": "/tmp/posix-worker-shutdown-homologation-sdk.log",
+    "android": "/tmp/posix-worker-shutdown-homologation-android-clean-final.log",
+    "graphicsSdk": "/tmp/posix-worker-shutdown-homologation-graphics-sdk.log",
+    "graphicsAndroid": "/tmp/posix-worker-shutdown-homologation-graphics-android.log"
+  }
+}

@@ -7,14 +7,16 @@ SPDX-License-Identifier: LGPL-2.1-only
 
 ## State
 
-- Investigation milestones M1–M6 complete; final report and evidence are ready
-  for joint human review.
-- Tested source commit: `189bb9bcfccdca87f140781129d47fc6a7b7c15a`.
-- Starting source: `6beef491f28c63aa364d3661dd5c37ccff01fb0d`.
-- Starting tree: `9ddcd0275dad076260e3a60169ab1da870351252`.
-- Worktree: `/Users/flsobral/.codex/worktrees/android-thread-shutdown`.
-- Branch: `investigation/android-thread-shutdown`.
-- Common remote: `origin/master` at the same starting commit.
+- Android-only investigation and POSIX PR #583 homologation complete; final
+  report: `POSIX-FINAL-REPORT.md`.
+- POSIX candidate product source: `8c791d79e8400aa039cf3e1bcd7963db287a0269`;
+  final PR head `a34e40194e42633f7e1e14241081e394b973c4e8` adds only a workflow
+  trigger. The Android-only candidate source remains documented below as
+  `189bb9bcfccdca87f140781129d47fc6a7b7c15a`.
+- Starting source: `6beef491f28c63aa364d3661dd5c37ccff01fb0d`; tree:
+  `9ddcd0275dad076260e3a60169ab1da870351252`.
+- Worktree: `/Users/flsobral/.codex/worktrees/android-thread-shutdown`;
+  branch: `investigation/android-thread-shutdown`.
 
 ## Active Paths
 
@@ -26,9 +28,9 @@ SPDX-License-Identifier: LGPL-2.1-only
 
 ## Next Concrete Action
 
-No further investigation work is planned. The causal proof, Android candidate,
-validation matrix, and closeout are committed on the dedicated branch. It is
-ready for joint human review; no PR or issue update was created.
+Finish final documentation checks, commit/push the investigation record, stop
+the named Android emulator, and verify both target remote heads plus PR #583's
+open/draft state. No merge or issue update is authorized.
 
 ## Validation Completed
 
@@ -56,20 +58,39 @@ ready for joint human review; no PR or issue update was created.
   status 3, and no native trace. A later deterministic diagnostic run retained
   a matching tombstone and proved the exact `usageLock` lifecycle.
 
+### POSIX PR #583
+
+- Candidate product revision `8c791d79e8400aa039cf3e1bcd7963db287a0269` and
+  workflow-only final head `a34e40194e42633f7e1e14241081e394b973c4e8` passed
+  the Android API 30 ARM64, hosted runtime, and cross-platform build matrices.
+- Android persisted exact file bytes and committed SQLite values in baseline +
+  10 repeated cycles. Worker exit modes, admission race, timeout recovery,
+  settings restart, finalizers, and permission controls passed. Denial emitted
+  EPERM (`Operation not permitted`).
+- Disposable #571/#573 background/foreground integration passed callbacks,
+  exact persistence, and shutdown without graphics failure.
+- Full hosted compatibility run `46937956085` and deployed native startup run
+  `46938095297` both succeeded. See `evidence/posix-homologation-results.json`.
+- Remaining limits: Windows runtime, pthread fault injection, embedded host
+  unload/repeated startup, and the product acceptability of the two-second
+  timeout and Android exit status need maintainer review.
+
 ## Deferred Validation
 
 - Current-master deterministic failure capture and exact mutex owner: PASS;
   see `evidence/causal-context-lock.md`.
-- Candidate production build and API 30 scenarios: PASS except independent
-  background/foreground Skia/EGL SIGSEGV; see `TEST-MATRIX.md`.
-- Hosted desktop compile/link validation: NOT_RUN; all changes are enclosed in
-  Android preprocessor branches, and existing workflow dispatch would start
-  excluded platform jobs.
+- Android-only candidate build and API 30 scenarios: PASS except its original
+  independent background/foreground Skia/EGL SIGSEGV; see `TEST-MATRIX.md`.
+- POSIX candidate build/runtime matrix: PASS with limits in
+  `POSIX-FINAL-REPORT.md`.
+- POSIX hosted desktop compile/link validation: PASS through the canonical
+  workflows. The earlier Android-only candidate's historical desktop result
+  remains NOT_RUN and does not apply to PR #583.
 - Android 11 retained a `USER_FIXED` denial flag for READ_EXTERNAL_STORAGE;
   the permission remains denied, and this system image has no
   `pm clear-permission-flags` command. A global permission reset was avoided.
-- Active flush/close testing and desktop hosted compile/link remain NOT_RUN;
-  see `TEST-MATRIX.md` and `FINAL-REPORT.md`.
+- Windows runtime, pthread failure injection, and embedded-host unload/restart
+  remain NOT_RUN; see `POSIX-FINAL-REPORT.md`.
 
 ## Decisions Still Active
 
@@ -80,7 +101,7 @@ ready for joint human review; no PR or issue update was created.
 
 ## Resume
 
-Read this checkpoint, then `FINAL-REPORT.md` and `TEST-MATRIX.md`. Use
-`evidence/INDEX.md`, `evidence/candidate-validation-results.json`, and
+Read this checkpoint, then `POSIX-FINAL-REPORT.md` and `TEST-MATRIX.md`. Use
+`evidence/INDEX.md`, `evidence/posix-homologation-results.json`, and
 `evidence/causal-context-lock.md` for identities; full logs remain under
-`/tmp/android-thread-shutdown`.
+`/tmp/posix-worker-shutdown-homologation/` and `/tmp/android-thread-shutdown/`.

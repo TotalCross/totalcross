@@ -123,3 +123,52 @@ instructions here.
   `304b96bd9fa1a95efa7577de8fc781498b76ae56337366bce39ad61df8ac96df`).
   APKs and full logs remain outside the repository under
   `/tmp/android-thread-shutdown/candidate-final/`.
+
+## POSIX PR #583 Homologation
+
+- Candidate product source: `8c791d79e8400aa039cf3e1bcd7963db287a0269`.
+  Final PR head `a34e40194e42633f7e1e14241081e394b973c4e8` adds only the manual
+  workflow trigger. Common master baseline is `6beef491f28c63aa364d3661dd5c37ccff01fb0d`
+  (tree `9ddcd0275dad076260e3a60169ab1da870351252`). PR #583 remains open and
+  draft.
+- The Android API 30 ARM64 candidate AAB SHA-256 is
+  `cdd2ce93db4b44a5783b100ef12bccfd3c76ccd655e50ca4d93c8fc9fccf7f35`; the
+  installed probe APK SHA-256 is
+  `5aadf68446e1dbaeee852abcbfbdd3efee781e15cf0068c04fae8f4f0d326084`.
+  Baseline + 10 repeated normal shutdowns wrote identical 65,553-byte files
+  with SHA-256
+  `1f0d3fdddd45f0983fb7c054c661f5f5b17efcd619ef782ae511cfad6bf17a2e`.
+  SQLite `integrity_check` returned `ok`, with row
+  `(1, worker-shutdown-committed)` on all 11 captures.
+- Android runtime details: `/tmp/posix-worker-shutdown-homologation/android-final-run/`
+  contains baseline, worker-requested exit, concurrent exit, admission race,
+  timeout, and settings restart captures. Ten additional cycles are in
+  `android-probe-vmsleep/cycles/cycle-01` through `cycle-10`. Timeout lasted
+  2.181 seconds for the exact blocked-worker PID; the 17-byte file prefix,
+  prior SQLite commit, and prior setting survived restart. Android's process
+  status is not separately observable beyond the existing `System.exit(3)`
+  path. Permission denial evidence reports Error Code 1 / EPERM, app-op deny,
+  and no external file; grant output is under `android-permission-probe/`.
+- Background/foreground integration was disposable and used exact PR #571 head
+  `3a200e50cb9a2a49e7f95a68377a45cf938433f8` and PR #573 head
+  `75ddcf43065bed7fa052bcbc913371c362b3f63c`. Integration APK/AAB hashes are
+  `d05cebb7629e8860e95a84d598b8b203f3999e12269e04c0ff8c7cf76dc17f11` and
+  `5fb48d41db594714b54a66d9e3038f6aa01681cd0d01e9c9769a4e6fa6f9661e`.
+  Callback, persistence, and shutdown evidence is in
+  `/tmp/posix-worker-shutdown-homologation/android-graphics-integration-probe/background-foreground-run/`.
+- Hosted canonical Merge flow run
+  [46937956085](https://github.com/TotalCross/totalcross/actions/runs/46937956085)
+  passed on product commit `8c791d79`. Applicable builds passed for SDK,
+  Android, Linux x86_64/ARM64/ARM32, macOS ARM64, Windows Win32/I386, and iOS;
+  `linux-arm32v7-cross` was intentionally skipped. Native startup regression
+  run [46938095297](https://github.com/TotalCross/totalcross/actions/runs/46938095297)
+  passed on final PR head `a34e4019`, including deployed Linux x86_64 and
+  macOS ARM64 worker-shutdown and timeout validators.
+- Build logs: `/tmp/posix-worker-shutdown-homologation-sdk.log`,
+  `...-android-clean-final.log`, `...-graphics-sdk.log`, and
+  `...-graphics-android.log`. The CI validators extend the repository's
+  existing deployed native startup harness; their source and provenance remain
+  in Git history rather than copied log files.
+- Full structured cases, artifact hashes, exact paths, and limitations:
+  `posix-homologation-results.json`. Windows runtime, pthread create/join
+  fault injection, and embedded-host unload/repeated-start remain NOT_RUN.

@@ -113,3 +113,41 @@ Issue #432 broadly covers thread/context/GC safety and recommends cooperative
 Android shutdown. This candidate addresses the confirmed I05 destroyed-mutex
 ordering only; it does not redesign general thread, context, or GC lifecycle.
 The broader issue remains open for separate investigation.
+
+## POSIX Candidate (PR #583)
+
+- Product code was reviewed at `8c791d79e8400aa039cf3e1bcd7963db287a0269`;
+  final PR head `a34e40194e42633f7e1e14241081e394b973c4e8` changes only the
+  regression workflow trigger. Admission is reserved before creation and kept
+  visible through publication; the lifecycle mutex is not held during Java
+  work or joins. The reaper owns native worker records until successful
+  `pthread_join`; worker-side context cleanup finishes before the native wrapper
+  publishes completion. Drain closes admission, joins all workers and the
+  reaper, and verifies no worker context remains before normal teardown.
+- A join/condition failure or two-second drain timeout is not treated as
+  termination: the code takes the process-exit fallback rather than finalizing
+  VM resources or returning to a host that may unload the library. Linux and
+  macOS validators exercised status 124 and the bounded interval; Android
+  exercised process termination through its existing `System.exit(3)` path.
+- Android baseline plus ten repeated runs preserved the exact 65,553-byte file
+  (SHA-256 `1f0d3fdddd45f0983fb7c054c661f5f5b17efcd619ef782ae511cfad6bf17a2e`)
+  and committed SQLite row with `integrity_check=ok`. The worker is released
+  only after exit starts, then writes, flushes, closes, commits, and returns.
+- Worker-requested exit, two concurrent exit requests, 8 churn workers, 8
+  nested workers, `Vm.gc()`, and a 4,096-attempt admission race all passed on
+  API 30 ARM64. Race admission was rejected at attempt 117 after shutdown.
+- Grant and denial controls passed. Denial surfaced as TotalCross error code 1
+  (`Operation not permitted`/EPERM), rather than the earlier probe's expected
+  EACCES text; the denied path was handled and no external file was created.
+- The clean API 30 graphics baseline failed before exit in Skia/EGL. The same
+  callback path passed in a disposable integration using exact PR #571 and
+  #573 heads. Neither unrelated change was applied to the candidate branch.
+- Canonical hosted builds passed for Android, Linux x86_64/ARM64/ARM32,
+  macOS ARM64, Windows Win32/I386, and iOS. Hosted deployed Linux/macOS
+  validators passed. Windows runtime, pthread fault injection, and an
+  embedded-host unload/repeated-start scenario were not run.
+- No independent POSIX-off configuration exists: the compile-time selector is
+  derived from platform macros. Windows/I386 compiled the legacy inactive path.
+  The two-second grace period is bounded and tested, but its product policy and
+  Android's exit-status contract still require maintainer acceptance. See
+  `POSIX-FINAL-REPORT.md` for the recommendation.

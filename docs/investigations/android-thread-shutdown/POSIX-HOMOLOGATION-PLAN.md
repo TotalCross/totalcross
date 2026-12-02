@@ -34,11 +34,19 @@ publish a release, or mark the PR ready for review.
 
 - [x] (2026-12-02T16:23:23Z) Read PR #583 description and POSIX follow-up;
   fetched both branches and verified the PR head is `e152abe8bd8c0f76d013b7372e1551a8456421ac`.
-- [ ] Independent code/lifecycle review and bounded defect fixes.
-- [ ] Android API 30 ARM64 runtime, persistence, and race validation.
-- [ ] Hosted Linux/macOS deployed runtime and native compatibility matrix.
-- [ ] Windows/I386 and iOS compile compatibility; background/foreground integration.
-- [ ] Final report, recommendation, commits, push, and remote-head verification.
+- [x] Independent review of admission, rooting, contexts, reaper, startup,
+  shutdown, partial failures, and Windows scope. No demonstrated production
+  defect requiring a candidate fix was found.
+- [x] Android API 30 ARM64 runtime and persistence matrix. Ten repeated cycles
+  plus baseline passed; worker/concurrent exit, admission race, timeout,
+  permission, settings, SQLite, and finalizer evidence is recorded.
+- [x] Hosted Linux x86_64 and macOS ARM64 deployed startup/shutdown validators;
+  Linux/macOS/Android/ARM32/Windows-I386/iOS canonical compatibility builds.
+- [x] Background/foreground passed in a disposable integration of exact PR
+  #571/#573 heads; no overlay was added to PR #583.
+- [x] Final report recommends `APPROVE_WITH_LIMITATIONS`; records, production
+  tests, and workflow trigger are committed/pushed. Remote verification and
+  emulator closeout are the final actions.
 
 ## Current Architecture and Scope
 
@@ -117,10 +125,11 @@ permissions and files changed by these probes.
 
 ## Outcomes & Retrospective
 
-Pending. The final report will state the exact tested revisions, accepted
-limitations, and `APPROVE`, `APPROVE_WITH_LIMITATIONS`, `REQUIRES_CHANGES`, or
-`REJECT`. A complete-looking test list is insufficient if lifetime or
-persistence acceptance remains unproven.
+The outcome and rationale are in `POSIX-FINAL-REPORT.md`. The candidate passed
+the exercised API 30, Linux, macOS, and cross-platform build paths. Recommend
+`APPROVE_WITH_LIMITATIONS` because the two-second policy and timeout exit
+contract need maintainer acceptance, and Windows runtime, embedded-host unload
+scenarios, and pthread fault injection were not exercised.
 
 ## Revision Note
 
