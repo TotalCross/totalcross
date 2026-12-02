@@ -1,0 +1,163 @@
+<!--
+Copyright (C) 2026 Amalgam Solucoes em TI Ltda
+
+SPDX-License-Identifier: LGPL-2.1-only
+-->
+# Android Thread Shutdown Investigation
+
+This ExecPlan follows `AGENTS.md` and `.agent/PLANS.md`.
+
+## Purpose / Big Picture
+
+Determine whether the Android API 30 ARM64 shutdown failure reported in I05
+can be reproduced on the common TotalCross master baseline, identify the
+destroyed mutex owner and causal lifetime ordering if possible, and make only
+a correction supported by that evidence. Leave a documented investigation
+branch ready for joint review. The primary result is one of
+`FIX_VALIDATED`, `ROOT_CAUSE_CONFIRMED`, `REPRODUCED`, `NOT_REPRODUCED`, or
+`BLOCKED`.
+
+## Working Set and Resume Protocol
+
+The required record set lives in `docs/investigations/android-thread-shutdown/`:
+
+- `CHECKPOINT.md` is the active state; read it first when resuming.
+- `evidence/INDEX.md` holds append-only compact evidence and artifact identities.
+- `FINDINGS.md` records architecture, comparisons, and causal conclusions.
+- `TEST-MATRIX.md` records each scenario and its result.
+- `FINAL-REPORT.md` is synthesized after investigation and reconciled at close.
+- `evidence/` preserves the historical reproducer and compact prior results.
+
+Read source paths named in the current checkpoint, then inspect only the next
+active slice. The historical source report is in the sibling
+`totalcross-performance-lab` checkout at branch
+`investigation/totalcross-7.3.0-functional-validation`; its exact report,
+fixture, results, and event log are copied into this directory for durable
+reference.
+
+## Progress
+
+- [x] (2026-12-02T07:47:48Z) Read the mission, `.agent/PLANS.md`, historical
+  report and evidence; refreshed `origin/master`; created the isolated
+  `investigation/android-thread-shutdown` worktree at
+  `6beef491f28c63aa364d3661dd5c37ccff01fb0d`.
+- [ ] M1: map current and historical shutdown/lifetime paths, establish
+  independent-fix baseline, and attempt a clean reproducer on common master.
+- [ ] M2–M3: capture actionable native failure evidence and establish resource
+  ownership and causal ordering, using bounded experiments.
+- [ ] M4–M5: implement only an evidence-backed candidate and validate it on the
+  API 30 ARM64 emulator plus applicable hosted desktop builds.
+- [ ] M6: assess issue scope, consolidate evidence and reports, commit, push,
+  and verify the remote investigation head before the final 15 minutes.
+
+## Current Architecture and Scope
+
+The failure is `FORTIFY: pthread_mutex_lock called on a destroyed mutex`,
+followed by SIGABRT in a worker during a file-I/O shutdown probe. The historical
+campaign did not retain a native stack, mutex owner, or exact failing native
+operation. Do not attribute the failure to `File.writeBytes`, stdio, SQLite,
+TotalCross, or a graphics path without evidence.
+
+The source areas to trace are the Java `MainWindow.exit()` request path, Android
+`Launcher4A` and native VM termination, Android thread/context lifecycle,
+native mutex owners, and file/SQLite operations. The historical fixture is
+`evidence/android-shutdown-Main.java.txt`.
+
+The common baseline is `origin/master` at the recorded start commit. PR #571
+(Skia/EGL teardown) and PR #573 (missing-image compatibility and TCUI artwork)
+were both draft and not present at baseline inspection. First distinguish
+startup/graphics blockers from I05 before considering a disposable integration
+configuration. Any such configuration must remain separate from the candidate
+production diff.
+
+## Plan of Work
+
+1. **M1 — shutdown architecture and comparison.** Trace current and historical
+   implementations, compare with v7.2.2, confirm the PR #571/#573 baseline,
+   record exact build/device identity, and run the historical reproducer on
+   common master where startup allows. Pass when paths and baseline outcomes
+   are recorded without conflating independent failures.
+2. **M2 — failure capture.** Verify tombstone/logcat/debug-symbol access on the
+   named API 30 ARM64 AVD. Retain the crashing thread, native stack, binary
+   identity, and mutex address if a failure occurs. Pass when capture is
+   validated against a known process/build identity; otherwise record the
+   concrete limitation.
+3. **M3 — causal evidence.** Instrument only the implicated lifetime paths with
+   default-off diagnostics. Correlate initialization, lock/unlock/destruction,
+   context publication/removal, worker activity, and shutdown phase. Prefer a
+   deterministic barrier. Pass when a specific owner and invalid ordering are
+   demonstrated, or classify the cause as unresolved.
+4. **M4 — candidate correction.** Change the smallest responsible lifecycle
+   boundary only after M3 identifies the defect. Analyze deadlock, self-join,
+   lock order, external I/O, worker-requested exit, reentrancy, repeated
+   termination, partial initialization, and shared VM effects.
+5. **M5 — validation.** Compare corrected and uncorrected ordering when a
+   deterministic reproduction exists. Cover the requested bounded shutdown
+   scenarios on API 30 ARM64, use default-off diagnostics for production
+   configuration, and request hosted CI for affected desktop compile/link
+   targets if shared native code changes. Stress success alone cannot establish
+   `FIX_VALIDATED`.
+6. **M6 — closeout.** Keep the change narrow, isolate all diagnostic hooks,
+   record issue #432 relationship and release recommendation, then commit,
+   push, and verify the dedicated branch. No PR or merge is in scope.
+
+## Surprises & Discoveries
+
+- The local shared checkout is dirty and 18 commits behind remote master; the
+  investigation therefore uses a new worktree and exact refreshed origin head.
+- PR #571 and #573 are draft at the start of this run. No emulator was attached
+  at first inspection; the API 30 ARM64 AVD exists locally and is stopped.
+- Historical clean reproduction occurred in 1 of 10 file-I/O shutdown runs;
+  the clean failing event order excludes only the earlier post-exit debug call
+  as the sole trigger. It does not identify the locked mutex.
+
+## Decision Log
+
+- Decision: start from fetched `origin/master` rather than the dirty local
+  `master` checkout. Rationale: the mission requires the common current baseline
+  and preservation of unrelated user files. Date: 2026-12-02.
+- Decision: do not integrate draft PRs into the baseline worktree. Rationale:
+  establish baseline executability first and keep independent fixes out of the
+  I05 production candidate. Date: 2026-12-02.
+
+## Validation and Acceptance
+
+M1 requires a current-baseline probe attempt with exact SDK, native library,
+APK, source, ABI, and emulator identity. M2 requires validated crash evidence
+capture before repeating a probabilistic case. M3 requires owner and causal
+ordering evidence for `FIX_VALIDATED`; otherwise use the strongest supported
+lesser outcome. M5 requires the local API 30 ARM64 scenarios named in the
+mission, plus hosted desktop compile/link evidence only if shared native code
+changes. Use the smallest sufficient build at each slice and preserve full logs
+under a separate task-specific directory outside tracked source.
+
+## Risks and Open Questions
+
+- Which native operation locks the reported mutex, and who owns it?
+- Does common master start the probe before independent graphics/resource
+  failures occur?
+- Can the API 30 emulator expose readable tombstones and matching symbols?
+- The historical race is intermittent and the previous ten-run sample does not
+  establish its frequency or exact active operation.
+- Android runtime validation is unavailable until the named AVD is started.
+
+## Idempotence and Recovery
+
+All source and investigation documents live in the dedicated worktree. The
+shared dirty `master` checkout is read-only. The only emulator used is
+`Codex_TC730_API30_ARM64`; record its serial before every ADB operation. Use
+unique output, log, APK, and deployment paths under a task-specific temporary
+directory. Never delete global SDK, AVD, Gradle, or dependency caches. Temporary
+integration trees and diagnostic code must be clearly named and excluded from
+the candidate correction.
+
+## Outcomes & Retrospective
+
+Pending M1. Historical evidence establishes one clean destroyed-mutex abort but
+does not establish root cause. See `evidence/INDEX.md` for immutable baseline
+and artifact identities.
+
+## Revision Note
+
+- Initial plan created before source changes; milestone state and evidence will
+  be updated at material boundaries.
