@@ -18,6 +18,10 @@ import sys
 
 
 APP_NAME = "LinuxStartupProbe"
+EXPECTED_FAILURE = (
+    "TC_STARTUP_FAILURE=java.lang.IllegalStateException:"
+    "field array mismatch: forced failure propagation control"
+)
 
 
 def fail(message):
@@ -106,6 +110,36 @@ def verify_runtime_output(name, executable, install, environment, log_path):
         "vmPath": vm_path,
         "log": str(log_path),
     }
+    print(json.dumps(result, sort_keys=True))
+    return result
+
+
+def verify_failure_control(executable, install, environment, log_path):
+    install = Path(install)
+    trigger = install / "tc-field-array-force-failure.txt"
+    marker = install / "tc-field-array-pass.txt"
+    trigger.write_text("force failure propagation check\n", encoding="utf-8")
+    if marker.exists():
+        marker.unlink()
+    log_path = Path(log_path)
+    try:
+        with log_path.open("w", encoding="utf-8") as log:
+            process = subprocess.run(
+                [str(executable)], cwd=str(install), env=environment,
+                stdout=log, stderr=subprocess.STDOUT, timeout=120, check=False,
+            )
+    finally:
+        if trigger.exists():
+            trigger.unlink()
+    output = log_path.read_text(encoding="utf-8", errors="replace")
+    if process.returncode == 0 or EXPECTED_FAILURE not in output:
+        fail("forced macOS assertion did not propagate as a failure; see %s" % log_path)
+    if "TC_STARTUP_COMPLETE" in output or marker.exists():
+        fail("forced macOS assertion emitted a completion marker")
+    if re.search(r"buffer overflow detected|SIGABRT|SIGSEGV|Segmentation fault", output, re.I):
+        fail("forced macOS assertion emitted a native failure diagnostic")
+    result = {"case": "failure-control", "exitCode": process.returncode,
+              "completionMarkerPresent": False, "log": str(log_path)}
     print(json.dumps(result, sort_keys=True))
     return result
 
@@ -201,6 +235,8 @@ def main():
     results.append(verify_runtime_output(
         "symlink", alias_install / APP_NAME, alias_install, runtime_environment,
         output / "symlink.log"))
+    failure_control = verify_failure_control(
+        executable, install, runtime_environment, output / "failure-control.log")
 
     summary = {
         "status": "passed",
@@ -210,6 +246,7 @@ def main():
         "nativeLauncherSha256": sha256(launcher_source),
         "linkage": linkage.stdout.strip(),
         "cases": results,
+        "failureControl": failure_control,
     }
     (output / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
     print(json.dumps({"status": summary["status"], "caseCount": len(results)}, sort_keys=True))

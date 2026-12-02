@@ -12,12 +12,17 @@ import os
 from pathlib import Path
 import re
 import shutil
+import struct
 import subprocess
 import sys
 
 
 APP_NAME = "LinuxStartupProbe"
 REQUIRED_MARKERS = ("TC_FIELD_ARRAY_PASS", "TC_STARTUP_COMPLETE")
+EXPECTED_FAILURE = (
+    "TC_STARTUP_FAILURE=java.lang.IllegalStateException:"
+    "field array mismatch: forced failure propagation control"
+)
 
 
 def fail(message):
@@ -30,6 +35,32 @@ def sha256(path):
         for chunk in iter(lambda: stream.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def verify_i386_pe(path, description):
+    with Path(path).open("rb") as stream:
+        if stream.read(2) != b"MZ":
+            fail("%s is not a PE executable" % description)
+        stream.seek(0x3C)
+        offset_bytes = stream.read(4)
+        if len(offset_bytes) != 4:
+            fail("%s has a truncated DOS header" % description)
+        pe_offset = struct.unpack("<I", offset_bytes)[0]
+        stream.seek(pe_offset)
+        if stream.read(4) != b"PE\0\0":
+            fail("%s has no PE signature" % description)
+        machine_bytes = stream.read(2)
+        stream.seek(pe_offset + 24)
+        magic_bytes = stream.read(2)
+    if len(machine_bytes) != 2 or len(magic_bytes) != 2:
+        fail("%s has a truncated PE header" % description)
+    machine = struct.unpack("<H", machine_bytes)[0]
+    optional_magic = struct.unpack("<H", magic_bytes)[0]
+    if machine != 0x014C or optional_magic != 0x010B:
+        fail("%s must be PE32 I386 (machine=0x%04X magic=0x%04X)"
+             % (description, machine, optional_magic))
+    return {"machine": "I386", "machineValue": "0x%04X" % machine,
+            "optionalHeader": "PE32", "optionalHeaderValue": "0x%04X" % optional_magic}
 
 
 def run_logged(command, cwd, environment, log_path, timeout=900):
@@ -79,6 +110,10 @@ def main():
     sdk = sdk_home(args.sdk_root)
     native_vm = find_one(args.native_root, "tcvm.dll", "Windows VM")
     native_launcher = find_one(args.native_root, "Launcher.exe", "Windows launcher")
+    pe_identities = {
+        "nativeVm": verify_i386_pe(native_vm, "canonical Windows VM"),
+        "nativeLauncher": verify_i386_pe(native_launcher, "canonical Windows launcher"),
+    }
     runtime_destination = sdk / "dist/vm/win32/tcvm.dll"
     launcher_destination = sdk / "etc/launchers/win32/Launcher.exe"
     runtime_destination.parent.mkdir(parents=True, exist_ok=True)
@@ -115,12 +150,17 @@ def main():
         timeout=1800,
     )
     executable = find_one(deployed, APP_NAME + ".exe", "deployed probe executable")
+    pe_identities["deployedProbe"] = verify_i386_pe(executable, "deployed Windows probe")
     install = executable.parent
     deployed_vm = find_one(install, "tcvm.dll", "deployed Windows VM")
     if sha256(deployed_vm).lower() != sha256(native_vm).lower():
         fail("deployed Windows VM differs from the canonical build artifact")
+    pe_identities["deployedVm"] = verify_i386_pe(deployed_vm, "deployed Windows VM")
 
     log_path = output / "normal.log"
+    marker_file = install / "tc-field-array-pass.txt"
+    if marker_file.exists():
+        marker_file.unlink()
     with log_path.open("w", encoding="utf-8") as log:
         process = subprocess.run(
             [str(executable)],
@@ -136,7 +176,6 @@ def main():
         fail("Windows probe exited with code %s; see %s" % (process.returncode, log_path))
     if re.search(r"buffer overflow detected|SIGABRT|SIGSEGV|access violation", text, re.I):
         fail("Windows probe emitted a native failure diagnostic; see %s" % log_path)
-    marker_file = install / "tc-field-array-pass.txt"
     if not marker_file.is_file():
         fail("Windows probe did not create the field-array completion marker")
     marker_text = marker_file.read_text(encoding="utf-8", errors="replace")
@@ -144,13 +183,40 @@ def main():
         if marker not in marker_text:
             fail("Windows probe marker file is missing %s" % marker)
 
+    failure_trigger = install / "tc-field-array-force-failure.txt"
+    failure_trigger.write_text("force failure propagation check\n", encoding="utf-8")
+    marker_file.unlink()
+    failure_log = output / "failure-control.log"
+    try:
+        with failure_log.open("w", encoding="utf-8") as log:
+            failure_process = subprocess.run(
+                [str(executable)],
+                cwd=str(install),
+                env=environment,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                timeout=120,
+                check=False,
+            )
+    finally:
+        if failure_trigger.exists():
+            failure_trigger.unlink()
+    failure_text = failure_log.read_text(encoding="utf-8", errors="replace")
+    if failure_process.returncode == 0 or EXPECTED_FAILURE not in failure_text:
+        fail("forced Windows assertion did not propagate as a failure; see %s" % failure_log)
+    if "TC_STARTUP_COMPLETE" in failure_text or marker_file.exists():
+        fail("forced Windows assertion emitted a completion marker")
+    if re.search(r"buffer overflow detected|SIGABRT|SIGSEGV|access violation", failure_text, re.I):
+        fail("forced Windows assertion emitted a native failure diagnostic")
     summary = {
         "status": "passed",
         "architecture": "Win32/I386",
         "nativeVmSha256": sha256(native_vm),
         "deployedVmSha256": sha256(deployed_vm),
         "nativeLauncherSha256": sha256(native_launcher),
+        "peIdentities": pe_identities,
         "exitCode": process.returncode,
+        "failureControlExitCode": failure_process.returncode,
         "log": str(log_path),
     }
     (output / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")

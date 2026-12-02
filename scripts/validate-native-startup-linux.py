@@ -25,6 +25,10 @@ REQUIRED_CONTROL_MARKERS = (
     "TC_SQLITE_CONTROL_PASS integrity_check=ok",
     "TC_JPEG_CONTROL_PASS width=8 height=8",
 )
+EXPECTED_FAILURE = (
+    "TC_STARTUP_FAILURE=java.lang.IllegalStateException:"
+    "field array mismatch: forced failure propagation control"
+)
 
 
 def fail(message):
@@ -119,6 +123,39 @@ def scenario_installations(base, executable, output):
         yield name, install, launch_path, relative, path_length
 
 
+def run_failure_control(install, executable, output):
+    install = Path(install)
+    trigger = install / "tc-field-array-force-failure.txt"
+    marker = install / "tc-field-array-pass.txt"
+    trigger.write_text("force failure propagation check\n", encoding="utf-8")
+    if marker.exists():
+        marker.unlink()
+    environment = os.environ.copy()
+    environment["LD_LIBRARY_PATH"] = str(install)
+    environment.pop("LD_PRELOAD", None)
+    log_path = Path(output) / "failure-control.log"
+    try:
+        with log_path.open("w", encoding="utf-8") as log:
+            process = subprocess.run(
+                ["xvfb-run", "-a", "env", str(executable)],
+                cwd=str(install), env=environment,
+                stdout=log, stderr=subprocess.STDOUT, text=True,
+                timeout=120, check=False,
+            )
+    finally:
+        if trigger.exists():
+            trigger.unlink()
+    text = log_path.read_text(encoding="utf-8", errors="replace")
+    if process.returncode == 0 or EXPECTED_FAILURE not in text:
+        fail("forced Linux assertion did not propagate as a failure; see %s" % log_path)
+    if "TC_STARTUP_COMPLETE" in text or marker.exists():
+        fail("forced Linux assertion emitted a completion marker")
+    if re.search(r"buffer overflow detected|SIGABRT|SIGSEGV|Segmentation fault", text, re.I):
+        fail("forced Linux assertion emitted a native failure diagnostic")
+    return {"exitCode": process.returncode, "completionMarkerPresent": False,
+            "log": str(log_path)}
+
+
 def run_case(name, install, launch_path, relative, path_length, output):
     environment = os.environ.copy()
     environment["LD_LIBRARY_PATH"] = str(install)
@@ -176,6 +213,8 @@ def run_case(name, install, launch_path, relative, path_length, output):
         "downstreamControls": controls_expected,
         "log": str(log_path),
     }
+    if name == "normal-path":
+        result["failureControl"] = run_failure_control(install, launch_path, output)
     print(json.dumps(result, sort_keys=True))
     return result
 

@@ -22,6 +22,9 @@ public final class LinuxStartupProbe extends MainWindow {
         throw new IllegalStateException("native path discovery returned an empty directory");
       }
       checkFieldArrays();
+      if (new File(Settings.appPath + "/tc-field-array-force-failure.txt").exists()) {
+        requireField(false, "forced failure propagation control");
+      }
       if (Settings.appPath.length() < 220
           && new File(Settings.appPath + "/comparison-control.jpg").exists()) {
         checkFile();
