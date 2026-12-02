@@ -488,9 +488,11 @@ public class MainWindow extends Window implements totalcross.MainClass {
 
   /**
    * Called just before an application exits.
-   * When this is called, all threads are already killed.
-   * You should return from this method as soon as possible, because the OS can kill the application if
-   * it takes too much to return.
+   * Existing workers may still be running. Signal them to stop and release their resources,
+   * then return promptly. On POSIX native runtimes, new worker starts are rejected at this
+   * stage and the VM gives admitted workers a bounded grace period after this callback.
+   * Do not depend on finalizers or pending writes being completed if a worker fails to stop.
+   * The OS can kill the application if shutdown takes too long.
    * 
    * Note that on Windows Phone this method is NEVER called.
    */
