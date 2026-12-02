@@ -1,5 +1,6 @@
 // Copyright (C) 2000-2013 SuperWaba Ltda.
-// Copyright (C) 2014-2020 TotalCross Global Mobile Platform Ltda.
+// Copyright (C) 2014-2021 TotalCross Global Mobile Platform Ltda.
+// Copyright (C) 2022-2026 Amalgam Solucoes em TI Ltda
 //
 // SPDX-License-Identifier: LGPL-2.1-only
 
@@ -91,8 +92,14 @@ Context newContext(ThreadHandle thread, TCObject threadObj, bool bigContextSizes
 void deleteContext(Context c, bool destroyThread)
 {
    int32 i;
-   if (c->thread && destroyThread) // destroy the thread
+#if TC_POSIX_WORKER_LIFECYCLE
+   // POSIX worker contexts are released by their owner; global cleanup is
+   // reached only after the admission gate is closed and workers are joined.
+   UNUSED(destroyThread);
+#else
+   if (c->thread && destroyThread)
       threadDestroy(c->thread, false);
+#endif
    LOCKVAR(omm);
    for (i = 0; i < MAX_CONTEXTS; i++)
       if (contexts[i] == c) 
