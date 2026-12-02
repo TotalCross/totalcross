@@ -41,10 +41,12 @@ reference.
   report and evidence; refreshed `origin/master`; created the isolated
   `investigation/android-thread-shutdown` worktree at
   `6beef491f28c63aa364d3661dd5c37ccff01fb0d`.
-- [ ] M1: map current and historical shutdown/lifetime paths, establish
+- [x] M1: map current and historical shutdown/lifetime paths, establish
   independent-fix baseline, and attempt a clean reproducer on common master.
 - [ ] M2–M3: capture actionable native failure evidence and establish resource
-  ownership and causal ordering, using bounded experiments.
+  ownership and causal ordering, using bounded experiments. Current master
+  reproduces at 1/1; context mutex teardown and file finalization are the two
+  current hypotheses.
 - [ ] M4–M5: implement only an evidence-backed candidate and validate it on the
   API 30 ARM64 emulator plus applicable hosted desktop builds.
 - [ ] M6: assess issue scope, consolidate evidence and reports, commit, push,
@@ -110,6 +112,15 @@ production diff.
 - Historical clean reproduction occurred in 1 of 10 file-I/O shutdown runs;
   the clean failing event order excludes only the earlier post-exit debug call
   as the sole trigger. It does not identify the locked mutex.
+- Common-master baseline reproduced the same abort on the first file-I/O run.
+  The normal, active-worker, SQLite, and post-permission-grant modes completed.
+- Android teardown does not join worker threads before finalizers and context
+  mutex destruction. Separately, finalizers close `File` objects while a
+  worker may still be in `fwrite()`. Both are plausible until mutex identity
+  and ordering are captured.
+- A temporary 2.5-second delay after VM teardown did not reproduce because it
+  allowed the worker to finish; without a controlled worker barrier, this is
+  scheduling-confounded and not a candidate fix.
 
 ## Decision Log
 
@@ -153,9 +164,11 @@ the candidate correction.
 
 ## Outcomes & Retrospective
 
-Pending M1. Historical evidence establishes one clean destroyed-mutex abort but
-does not establish root cause. See `evidence/INDEX.md` for immutable baseline
-and artifact identities.
+M1 is complete. Historical evidence establishes one clean destroyed-mutex
+abort and common master reproduces it in one file-I/O run, but neither result
+establishes root cause. See `evidence/INDEX.md` and
+`evidence/current-master-probe-results.json` for artifact identities and test
+details.
 
 ## Revision Note
 

@@ -10,14 +10,14 @@ Diagnostic and production-configuration results must be listed separately.
 
 | Scenario | Common master | Diagnostic | Candidate production | Notes |
 | --- | --- | --- | --- | --- |
-| Clean historical file-I/O shutdown reproducer | NOT_RUN | NOT_RUN | NOT_RUN | M1/M2 capture gate first |
-| Normal `MainWindow.exit()` | NOT_RUN | NOT_RUN | NOT_RUN | |
+| Clean historical file-I/O shutdown reproducer | FAIL | NOT_RUN | NOT_RUN | Common master: 1/1 abort; diagnostic recapture pending |
+| Normal `MainWindow.exit()` | PASS | NOT_RUN | NOT_RUN | Common master: 1 run |
 | Repeated startup and graceful termination | NOT_RUN | NOT_RUN | NOT_RUN | |
 | Exit during active file writes | NOT_RUN | NOT_RUN | NOT_RUN | |
 | Exit during flush or close | NOT_RUN | NOT_RUN | NOT_RUN | If implicated |
-| Exit with active Java worker | NOT_RUN | NOT_RUN | NOT_RUN | |
-| Exit during SQLite activity | NOT_RUN | NOT_RUN | NOT_RUN | |
-| Exit after permission grant or denial | NOT_RUN | NOT_RUN | NOT_RUN | |
+| Exit with active Java worker | PASS | NOT_RUN | NOT_RUN | Common master: worker ready, then user tap exit |
+| Exit during SQLite activity | PASS | NOT_RUN | NOT_RUN | Common master: 1 run |
+| Exit after permission grant or denial | PASS / NOT_RUN | NOT_RUN | NOT_RUN | Grant passed; denial not run |
 | Background/foreground followed by exit | NOT_RUN | NOT_RUN | NOT_RUN | Independent EGL issue may block |
 | Repeated exit requests | NOT_RUN | NOT_RUN | NOT_RUN | |
 | Worker-requested exit | NOT_RUN | NOT_RUN | NOT_RUN | If supported by existing contract |

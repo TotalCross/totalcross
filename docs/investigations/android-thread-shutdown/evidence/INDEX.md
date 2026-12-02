@@ -34,7 +34,21 @@ SPDX-License-Identifier: LGPL-2.1-only
 
 | Time (UTC) | Revision/configuration | Evidence | Result |
 | --- | --- | --- | --- |
-| 2026-12-02 | Common `origin/master` `6beef491f28c63aa364d3661dd5c37ccff01fb0d`, tree `9ddcd0275dad076260e3a60169ab1da870351252` | New isolated worktree; no source changes | Baseline established; emulator not yet started |
+| 2026-12-02 | Common `origin/master` `6beef491f28c63aa364d3661dd5c37ccff01fb0d`, tree `9ddcd0275dad076260e3a60169ab1da870351252`; baseline SDK/runtime and probe APKs | `current-master-probe-results.json`; full logs under `/tmp/android-thread-shutdown/current-master/` | File-I/O: FAIL 1/1 with FORTIFY/SIGABRT on Thread-2; normal, active-worker, SQLite, and permission-grant scenarios passed once each |
+
+### Current Master Probe Details
+
+- SDK jar SHA-256: `eaa08b053592d00ec7332fcf4e808680ac3e71c501879d13037076eff3d085ed`.
+- Android AAB SHA-256: `c9dc6748e5afb11f68459dc4af2e43b93e027762268a199586e70295f185e4ce`.
+- Probe `libtcvm.so` SHA-256: `f02fdfb432d83d5647fe9071953873ab1048d0175c193fff93d41a8bd787f136`; BuildID `7184a0e54d30b0417011da9d8fa853543f8b707a`.
+- Emulator: `emulator-5554`, API 30 / ARM64, fingerprint
+  `google/sdk_gphone_arm64/emulator_arm64:11/RSR1.240422.006/12134477:userdebug/dev-keys`, emulator 36.3.10.
+- Per-mode APK SHA-256, process IDs, outcomes, and log paths are in
+  `current-master-probe-results.json`. The fatal line reported mutex
+  `0xb400007a1cc58ec8` in PID 5698, TID 5729 (`Thread-2`); no tombstone or
+  `ApplicationExitInfo` native trace was retained.
+- The 2.5-second delayed-exit diagnostic run is documented as confounded in
+  `CHECKPOINT.md`; its patch is preserved for provenance, not as product code.
 
 Append one compact record per material experiment. Store full logs outside
 tracked source; preserve only short relevant excerpts, hashes, and retrieval

@@ -1,0 +1,16 @@
+diff --git a/TotalCrossVM/android/app/src/main/java/totalcross/Launcher4A.java b/TotalCrossVM/android/app/src/main/java/totalcross/Launcher4A.java
+index 9267228d9..e9a392a30 100644
+--- a/TotalCrossVM/android/app/src/main/java/totalcross/Launcher4A.java
++++ b/TotalCrossVM/android/app/src/main/java/totalcross/Launcher4A.java
+@@ -760,6 +760,11 @@ final public class Launcher4A extends SurfaceView implements SurfaceHolder.Callb
+       }
+       else
+       {
++         // Diagnostic-only hold: keep the process alive briefly after native
++         // teardown so Android can retain a tombstone for a racing worker abort.
++         if (loader != null && loader.getIntent() != null
++               && loader.getIntent().getBooleanExtra("tc_i05_capture_hold", false))
++            SystemClock.sleep(2500);
+          synchronized (CAN_QUIT_LOCK)
+          {
+             if (eventThread != null) eventThread.running = false;

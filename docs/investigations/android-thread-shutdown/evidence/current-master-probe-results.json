@@ -1,0 +1,68 @@
+{
+  "sourceCommit": "6beef491f28c63aa364d3661dd5c37ccff01fb0d",
+  "sourceTree": "9ddcd0275dad076260e3a60169ab1da870351252",
+  "configuration": "common origin/master; no PR #571 or #573 integration",
+  "sdkJarSha256": "eaa08b053592d00ec7332fcf4e808680ac3e71c501879d13037076eff3d085ed",
+  "androidAabSha256": "c9dc6748e5afb11f68459dc4af2e43b93e027762268a199586e70295f185e4ce",
+  "libtcvmSha256": "f02fdfb432d83d5647fe9071953873ab1048d0175c193fff93d41a8bd787f136",
+  "libtcvmBuildId": "7184a0e54d30b0417011da9d8fa853543f8b707a",
+  "abi": "arm64-v8a",
+  "emulator": {
+    "serial": "emulator-5554",
+    "api": 30,
+    "fingerprint": "google/sdk_gphone_arm64/emulator_arm64:11/RSR1.240422.006/12134477:userdebug/dev-keys",
+    "version": "36.3.10"
+  },
+  "package": "totalcross.appzmtw",
+  "results": [
+    {
+      "mode": "normal",
+      "result": "PASS",
+      "runs": 1,
+      "pid": 5554,
+      "apkSha256": "4552a505d592655d4e23d8c7e0dd9c970ea80fde0a26d78c558b75a8c22a3cf3",
+      "log": "/tmp/android-thread-shutdown/current-master/normal-logcat.txt"
+    },
+    {
+      "mode": "worker",
+      "result": "PASS",
+      "runs": 1,
+      "pid": 5921,
+      "apkSha256": "36bb321422d1a5a8c63114e1c8ea1d73db41628d473ee8ecd3e8c867ace7ffd7",
+      "log": "/tmp/android-thread-shutdown/current-master/worker-exit-logcat.txt"
+    },
+    {
+      "mode": "file-io",
+      "result": "FAIL",
+      "runs": 1,
+      "pid": 5698,
+      "workerTid": 5729,
+      "workerName": "Thread-2",
+      "failure": "FORTIFY pthread_mutex_lock called on a destroyed mutex",
+      "mutexAddress": "0xb400007a1cc58ec8",
+      "apkSha256": "dd40ea6a8dbcece36c2a8e0960ad3064d08a03e3c183a73a3b7ec52ff7ff318a",
+      "log": "/tmp/android-thread-shutdown/current-master/file-io-logcat.txt"
+    },
+    {
+      "mode": "sqlite",
+      "result": "PASS",
+      "runs": 1,
+      "pid": 6070,
+      "apkSha256": "003482c3ec8e60447529ef5a2a80212d5758c7a3a124652ea7930ee37f49e29d",
+      "log": "/tmp/android-thread-shutdown/current-master/sqlite-logcat.txt"
+    },
+    {
+      "mode": "external-permission-grant",
+      "result": "PASS",
+      "runs": 1,
+      "pid": 6191,
+      "permissionDenial": "NOT_RUN",
+      "apkSha256": "2117a0375cb0f24ac0aac2525e398262a5cf61cfa5e5cda5e80695bbe4775bb3",
+      "log": "/tmp/android-thread-shutdown/current-master/external-after-grant-logcat.txt"
+    }
+  ],
+  "diagnosticGraceRun": {
+    "result": "NOT_A_VALIDATION",
+    "description": "A 2.5-second hold after VM teardown removed the race by allowing the worker to finish; it changed scheduling and established no fix."
+  }
+}
