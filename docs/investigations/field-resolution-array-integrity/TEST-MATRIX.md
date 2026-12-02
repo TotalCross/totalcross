@@ -10,17 +10,18 @@ Use known expected values and preserve exact class, SDK, converter, and TCZ iden
 
 | Case | Dimensions | Expected assertion | Status | Evidence |
 |---|---|---|---|---|
-| JavaSE minimal | Nested static class; object/long arrays; int and small long fields; repeated writes | lengths 64, initialized count 0, exact identity/content/value after writes | NOT_RUN | — |
-| Current master minimal | Same as issue reproducer through conversion/deployment | Output matches JavaSE | NOT_RUN | — |
-| Historical product/source control | Historical SDK/source when available | Reproduce or record unavailable | NOT_RUN | — |
-| Scalar categories | int, long, double, object; mutable/final; static/instance | Exact known sentinels | NOT_RUN | — |
-| Arrays | Object and primitive arrays, fixed lengths, identity, contents | Exact runtime class, length, identity, and values | NOT_RUN | — |
-| Layout ordering | Mixed categories, declaration permutations, neighboring sentinels | Each source field maps to its own value/offset | NOT_RUN | — |
-| Class structure | Nested/top-level, inheritance, hidden same-name fields | Owner-aware lookup and inherited layout work | NOT_RUN | — |
-| Resolution reuse | Repeated lookup; distinct instances and runtime classes; method boundaries | No stale/wrong bound entry; each instance remains isolated | NOT_RUN | — |
+| JavaSE minimal | Nested static class; object/long arrays; int and small long fields; repeated writes | lengths 64, initial count 0, exact identity/content/value after writes | PASS | `evidence/reproducers/FieldArrayRepro.java`; output and hash in `evidence/INDEX.md` |
+| Current master converter | Same nested issue shape through Java compile and TCZ conversion | Correct owner/name symbols and field categories | PASS (TCZ); NOT_RUN (native) | Current TCZ SHA and parser record in `evidence/INDEX.md` |
+| v7.2.2 converter | Same nested issue shape | Correct owner/name symbols and field categories | PASS (TCZ); NOT_RUN (native) | TCZ SHA in `evidence/INDEX.md` |
+| Historical issue-era converter/source control | Same nested issue shape at `abd74a8` | Establish source/TCZ metadata; native positive control requires historical runtime execution | PASS (TCZ); NOT_RUN (native) | TCZ matches v7.2.2; exact identity in `evidence/INDEX.md` |
+| Scalar categories | int, long, double, object; mutable/final; static/instance | Exact known sentinels | PASS (JavaSE/TCZ); NOT_RUN (native) | `FieldMatrixModel.java`; metadata in `evidence/INDEX.md` |
+| Arrays | Object and primitive arrays, fixed lengths, identity, contents | Exact class, length, identity, and values | PASS (JavaSE/TCZ); NOT_RUN (native) | Minimal, MemorySampler, and matrix records in `evidence/INDEX.md` |
+| Layout ordering | Mixed categories, declaration permutations, neighboring sentinels | Each source field maps to its category and symbol | PASS (JavaSE/TCZ); NOT_RUN (native) | `FieldMatrixApp.java`; matrix TCZ hashes in `evidence/INDEX.md` |
+| Class structure | Nested/top-level, inheritance, hidden same-name fields | Owner-aware lookup and inherited layout work | PASS (JavaSE/TCZ); NOT_RUN (native) | Matrix TCZ records in `evidence/INDEX.md` |
+| Resolution reuse | Repeated access; distinct instances/runtime classes; method boundaries | No stale/wrong binding; each instance remains isolated | PASS (JavaSE); NOT_RUN (native binding cache) | Matrix fixture and VM path notes in `FINDINGS.md` |
 | Exception path | Catch exception, then access fields; only after baseline passes | Receiver and field state remain correct | NOT_RUN | — |
 | GC path | Only if allocation/lifetime evidence warrants it | Relevant references remain valid | NOT_APPLICABLE_PENDING | — |
-| Cross-platform native CI | macOS ARM64, Linux x86_64, Windows Win32/I386 via existing workflow | Focused regression succeeds on supported targets | NOT_RUN | — |
+| Cross-platform native CI | macOS ARM64, Linux x86_64, Windows Win32/I386 via existing workflow | Focused deployed regression succeeds on supported targets | NOT_RUN | CI workflow pending branch push/dispatch |
 
 ## Result rules
 

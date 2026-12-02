@@ -23,7 +23,8 @@ Establish whether valid instance fields or array state become corrupted after Ja
 
 ## Progress
 
-- Started from `origin/master` commit `6beef491f28c63aa364d3661dd5c37ccff01fb0d` (tree `9ddcd0275dad076260e3a60169ab1da870351252`) in an isolated worktree and branch. No reproduction or code change has been attempted yet.
+- M0–M3 complete: the small-long minimal case, historical benchmark-shaped `MemorySampler`, and a field-category/class matrix pass on JavaSE and in current/v7.2.2/historical TCZ conversion. Semantic field categories and owner/name symbols agree. No native VM runtime has been executed yet; no production correction is supported.
+- M4/M5 in progress: add the focused field-array probe to the existing hosted native startup workflow and validate it on Linux x86_64, macOS ARM64, and Windows Win32. Runtime outcome pending.
 
 ## Current Architecture and Scope
 
@@ -42,12 +43,15 @@ The local investigation can exercise JavaSE reference behavior, converter tests,
 
 - The current checkout is locally dirty and on a different commit; it is not being used.
 - At baseline capture, `origin/master` was the exact common revision supplied to the independent #464 investigator.
+- The minimal class and historical `MemorySampler` shape convert to the expected TCZ field categories on all three source revisions. This does not prove runtime binding or array-header integrity.
+- GitHub requires a manual workflow trigger to exist on the default branch. The branch's existing `merge.yml` dispatch will call the existing native-startup reusable workflow without a PR or a default-branch change.
 
 ## Decision Log
 
 - All work belongs in `/Users/flsobral/.codex/worktrees/field-resolution-array-integrity` on `investigation/field-resolution-array-integrity`; preserve the existing main checkout and other worktrees.
 - The issue description is discovery context, not proof that current master still fails. Keep field resolution, invalid array lengths, and post-exception failures as separate hypotheses until evidence links them.
 - Do not import another agent's unapproved patch.
+- `evidence/INDEX.md` is the authoritative compact record for M1–M3 commands, source/TCZ hashes, and ignored full logs. Read its relevant entries when resuming.
 
 ## Validation and Acceptance
 
@@ -66,8 +70,8 @@ The investigation worktree and branch are exclusive. Preserve unrelated data. Ke
 
 ## Outcomes & Retrospective
 
-Pending. Update at milestone boundaries and completion, not after each command.
+M1–M3 did not reproduce a field-category/layout defect in the tested JavaSE/converter path. The issue-era converter output also preserves the tested layout, so it is not a historical runtime positive control. M4 remains the discriminator for current native behavior.
 
 ## Revision Note
 
-Initial plan and worktree baseline recorded before reproduction.
+M1–M3 evidence and the hosted runtime probe workset recorded; native runtime result remains pending.
