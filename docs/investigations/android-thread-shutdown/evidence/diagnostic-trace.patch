@@ -1,0 +1,455 @@
+diff --git a/TotalCrossVM/CMakeLists.txt b/TotalCrossVM/CMakeLists.txt
+index 4c5110d3a..7aac7d78f 100644
+--- a/TotalCrossVM/CMakeLists.txt
++++ b/TotalCrossVM/CMakeLists.txt
+@@ -280,6 +280,10 @@ if(TC_ENABLE_RUNTIME_DIAGNOSTICS)
+   target_compile_definitions(tcvm PRIVATE TC_ENABLE_RUNTIME_DIAGNOSTICS=1)
+ endif()
+ 
++# Temporary I05 investigation trace; removed after the diagnostic build.
++target_compile_definitions(tcvm PRIVATE TC_I05_SHUTDOWN_DIAGNOSTICS=1)
++target_compile_definitions(tcvm PRIVATE TC_I05_DETERMINISTIC_BARRIERS=1)
++
+ # Android fail-fast
+ if(TC_TARGET_ANDROID)
+   if(NOT DEFINED TC_JNI_HEADER_DIR)
+diff --git a/TotalCrossVM/android/app/src/main/java/totalcross/Launcher4A.java b/TotalCrossVM/android/app/src/main/java/totalcross/Launcher4A.java
+index 9267228d9..ad121adb1 100644
+--- a/TotalCrossVM/android/app/src/main/java/totalcross/Launcher4A.java
++++ b/TotalCrossVM/android/app/src/main/java/totalcross/Launcher4A.java
+@@ -760,6 +760,10 @@ final public class Launcher4A extends SurfaceView implements SurfaceHolder.Callb
+       }
+       else
+       {
++         // Diagnostic-only hold after native teardown for host-controlled capture.
++         if (loader != null && loader.getIntent() != null
++               && loader.getIntent().getBooleanExtra("tc_i05_capture_hold", false))
++            SystemClock.sleep(20000);
+          synchronized (CAN_QUIT_LOCK)
+          {
+             if (eventThread != null) eventThread.running = false;
+diff --git a/TotalCrossVM/src/init/startup.c b/TotalCrossVM/src/init/startup.c
+index d3d8eba39..0f44cd8aa 100644
+--- a/TotalCrossVM/src/init/startup.c
++++ b/TotalCrossVM/src/init/startup.c
+@@ -13,6 +13,17 @@
+ #include "tcz.h"
+ #include "nativeProcAddressesTC.h"
+ #include "../util/standard_stream.h"
++#include "../util/i05_shutdown_trace.h"
++#if defined(ANDROID) && defined(TC_I05_SHUTDOWN_DIAGNOSTICS)
++ #include <fcntl.h>
++ #include <stdio.h>
++#include <stdint.h>
++ #include <errno.h>
++ #include <string.h>
++ #include <sys/syscall.h>
++ #include <sys/inotify.h>
++ #include <unistd.h>
++#endif
+ #if TC_WINDOWING_SDL
+  #include "tcsdl.h"
+ #endif
+@@ -45,6 +56,9 @@ static Context initAll(CharP* args)
+ {
+    Context c = null;
+    bool ok = true; // structured this way to make debugging easier
++#if defined(ANDROID) && defined(TC_I05_SHUTDOWN_DIAGNOSTICS)
++   TC_I05_TRACE_INIT();
++#endif
+ #if defined WIN32 && !defined WINCE
+    char appPathTemp[MAX_PATHNAME];
+    CharP auxP;
+@@ -79,10 +93,16 @@ static Context initAll(CharP* args)
+ 
+ static void destroyAll() // must be in inverse order of initAll calls
+ {
++   TC_I05_TRACE("SHUTDOWN_THREAD_DESTROY_BEGIN", null, null);
+    threadDestroyAll(); // first all threads must be destroyed - NOTE: when debugging on win32, this may hang the Visual C++ ide.
++   TC_I05_TRACE("SHUTDOWN_THREAD_DESTROY_END", null, null);
+    destroyingApplication = true; // now is safe to destroy all objects
++   TC_I05_TRACE("SHUTDOWN_FINALIZERS_BEGIN", null, null);
+    runFinalizers();
++   TC_I05_TRACE("SHUTDOWN_FINALIZERS_END", null, null);
++   TC_I05_TRACE("SHUTDOWN_CONTEXTS_BEGIN", null, null);
+    destroyContexts();
++   TC_I05_TRACE("SHUTDOWN_CONTEXTS_END", null, null);
+    if (isMainWindow) destroyGraphics(); // graphics can't be destroyed before threads are destroyed
+    registerWake(false);
+    destroyNativeLib();
+@@ -117,6 +137,108 @@ int32 exitProgram(int32 exitcode)
+    return exitCode;
+ }
+ 
++#if defined(ANDROID) && defined(TC_I05_SHUTDOWN_DIAGNOSTICS)
++static int tcI05TraceFd = -1;
++static const void* tcI05TargetContext;
++static const void* tcI05TargetThread;
++
++void tcI05TraceInit(void)
++{
++   char tracePath[MAX_PATHNAME + 32];
++   char gatePath[MAX_PATHNAME + 48];
++   int length = snprintf(tracePath, sizeof(tracePath), "%s/tc-i05-native.trace", appPath);
++   if (length > 0 && (size_t)length < sizeof(tracePath))
++      tcI05TraceFd = open(tracePath, O_WRONLY | O_CREAT | O_TRUNC | O_APPEND, 0600);
++   tcI05Trace("TRACE_INIT", appPath, (const void*)(uintptr_t)tcI05TraceFd);
++   length = snprintf(gatePath, sizeof(gatePath), "%s/tc-i05-context-return.gate", appPath);
++   if (length > 0 && (size_t)length < sizeof(gatePath))
++      (void)unlink(gatePath);
++   length = snprintf(gatePath, sizeof(gatePath), "%s/tc-i05-context-return.release", appPath);
++   if (length > 0 && (size_t)length < sizeof(gatePath))
++      (void)unlink(gatePath);
++}
++
++void tcI05Trace(const char* event, const void* object, const void* resource)
++{
++   char line[256];
++   int length;
++   if (tcI05TraceFd < 0)
++      return;
++   length = snprintf(line, sizeof(line), "%s pid=%ld tid=%ld object=%p resource=%p\n",
++         event, (long)syscall(SYS_getpid), (long)syscall(SYS_gettid), object, resource);
++   if (length > 0 && (size_t)length < sizeof(line))
++      (void)write(tcI05TraceFd, line, (size_t)length);
++}
++
++void tcI05WaitAtBarrier(const char* name, const void* object, const void* resource)
++{
++   char releaseName[96];
++   char releasePath[MAX_PATHNAME + 112];
++   union
++   {
++      struct inotify_event align;
++      char bytes[4096];
++   } events;
++   int fd, watch, length;
++   length = snprintf(releaseName, sizeof(releaseName), "%s.release", name);
++   if (length <= 0 || (size_t)length >= sizeof(releaseName))
++      return;
++   length = snprintf(releasePath, sizeof(releasePath), "%s/%s", appPath, releaseName);
++   if (length <= 0 || (size_t)length >= sizeof(releasePath))
++      return;
++   (void)unlink(releasePath);
++   fd = inotify_init1(IN_CLOEXEC);
++   if (fd < 0 || (watch = inotify_add_watch(fd, appPath, IN_CREATE | IN_MOVED_TO)) < 0)
++   {
++      tcI05Trace("BARRIER_WATCH_FAILED", object, resource);
++      if (fd >= 0)
++         close(fd);
++      return;
++   }
++   UNUSED(watch);
++   tcI05Trace("BARRIER_WAIT", object, resource);
++   for (;;)
++   {
++      ssize_t bytes = read(fd, events.bytes, sizeof(events.bytes));
++      size_t offset = 0;
++      if (bytes < 0 && errno == EINTR)
++         continue;
++      if (bytes <= 0)
++         break;
++      while (offset < (size_t)bytes)
++      {
++         struct inotify_event* event = (struct inotify_event*)(events.bytes + offset);
++         if (event->len > 0 && (event->mask & (IN_CREATE | IN_MOVED_TO))
++               && strcmp(event->name, releaseName) == 0)
++         {
++            close(fd);
++            (void)unlink(releasePath);
++            tcI05Trace("BARRIER_RELEASED", object, resource);
++            return;
++         }
++         offset += sizeof(struct inotify_event) + event->len;
++      }
++   }
++   close(fd);
++   tcI05Trace("BARRIER_READ_FAILED", object, resource);
++}
++
++void tcI05SetTargetContext(const void* context, const void* thread)
++{
++   if (tcI05TargetContext == null)
++   {
++      tcI05TargetContext = context;
++      tcI05TargetThread = thread;
++      tcI05Trace("TARGET_CONTEXT_SET", context, thread);
++   }
++}
++
++int tcI05IsTargetContextThread(const void* context, const void* thread)
++{
++   return context == tcI05TargetContext && thread == tcI05TargetThread;
++}
++#endif
++
+ /*
+  * flsobral@tc115
+  * Changed loadLibraries to receive the path to be used, instead of always searching in the vm path.
+diff --git a/TotalCrossVM/src/nm/io/File.c b/TotalCrossVM/src/nm/io/File.c
+index 5b6b7318a..edb06ae26 100644
+--- a/TotalCrossVM/src/nm/io/File.c
++++ b/TotalCrossVM/src/nm/io/File.c
+@@ -6,6 +6,7 @@
+ 
+ 
+ #include "File.h"
++#include "../../util/i05_shutdown_trace.h"
+ 
+ #if defined WINCE || defined WIN32
+  #include "win/File_c.h"
+@@ -154,6 +155,7 @@ TC_API void tiF_close(NMParams p) // totalcross/io/File native public void close
+ {
+    TCObject file, fileRef;
+    NATIVE_FILE* fref;
++   VoidP fileHandle;
+    Err err;
+    int32 mode;
+ 
+@@ -171,8 +173,11 @@ TC_API void tiF_close(NMParams p) // totalcross/io/File native public void close
+    if (fileRef) // don't remove this!
+    {
+       fref = (NATIVE_FILE*) ARRAYOBJ_START(fileRef);
++      fileHandle = fref->handle;
++      TC_I05_TRACE("FILE_CLOSE_NATIVE_BEGIN", file, fileHandle);
+       if ((err = fileClose(fref)) != NO_ERROR)
+          throwExceptionWithCode(p->currentContext, IOException, err);
++      TC_I05_TRACE("FILE_CLOSE_NATIVE_END", file, fileHandle);
+       mark_closed(file);
+    }
+ }
+@@ -582,6 +587,7 @@ TC_API void tiF_writeBytes_Bii(NMParams p) // totalcross/io/File native public i
+    TCObject fileRef = File_fileRef(file);
+    int32 mode = File_mode(file);
+    NATIVE_FILE* fref;
++   VoidP fileHandle;
+    int32 bytesWritten;
+    Err err;
+ 
+@@ -605,6 +611,9 @@ TC_API void tiF_writeBytes_Bii(NMParams p) // totalcross/io/File native public i
+    else
+    {
+       fref = (NATIVE_FILE*) ARRAYOBJ_START(fileRef);
++      fileHandle = fref->handle;
++      TC_I05_SET_TARGET_CONTEXT(p->currentContext, threadGetCurrent());
++      TC_I05_TRACE("FILE_WRITE_NATIVE_BEGIN", file, fileHandle);
+       if ((err = fileWriteBytes(*fref, (char*)ARRAYOBJ_START(bytes), off, len, &bytesWritten)) != NO_ERROR)
+          throwExceptionWithCode(p->currentContext, IOException, err);
+       else
+@@ -612,6 +621,7 @@ TC_API void tiF_writeBytes_Bii(NMParams p) // totalcross/io/File native public i
+          File_pos(file) += bytesWritten; //flsobral@tc120: update stream pos.
+          p->retI = bytesWritten;
+       }
++      TC_I05_TRACE("FILE_WRITE_NATIVE_END", file, fileHandle);
+    }
+ }
+ //////////////////////////////////////////////////////////////////////////
+diff --git a/TotalCrossVM/src/nm/io/posix/File_c.h b/TotalCrossVM/src/nm/io/posix/File_c.h
+index edd4b9ce5..e3293d32c 100644
+--- a/TotalCrossVM/src/nm/io/posix/File_c.h
++++ b/TotalCrossVM/src/nm/io/posix/File_c.h
+@@ -188,6 +188,8 @@ Err fileClose(NATIVE_FILE* fref)
+    FILE *hFile;
+    struct stat statData;
+ 
++   TC_I05_TRACE("FILE_CLOSE_BEGIN", fref, fref->handle);
++
+    if (fref->handle == INVALID_HANDLE_VALUE)
+       return NO_ERROR;
+    
+@@ -201,8 +203,10 @@ Err fileClose(NATIVE_FILE* fref)
+    fileFlush(*fref);
+    fref->handle = INVALID_HANDLE_VALUE;
+ 
++   TC_I05_TRACE("FILE_FCLOSE_BEGIN", fref, hFile);
+    if (fclose(hFile))
+       return errno;
++   TC_I05_TRACE("FILE_FCLOSE_END", fref, hFile);
+ 
+    return NO_ERROR;
+ }
+@@ -629,8 +633,10 @@ static Err fileSetPos(NATIVE_FILE fref, int32 position)
+ 
+ static Err fileWriteBytes(NATIVE_FILE fref, CharP bytes, int32 offset, int32 length, int32* bytesWritten)
+ {
++   TC_I05_TRACE("FILE_FWRITE_BEGIN", fref.handle, fref.handle);
+    if ((*bytesWritten = (int)fwrite(bytes+offset, 1, length, fref.handle)) < 0)
+       return errno;
++   TC_I05_TRACE("FILE_FWRITE_END", fref.handle, fref.handle);
+    return NO_ERROR;
+ }
+ 
+diff --git a/TotalCrossVM/src/tcvm/context.c b/TotalCrossVM/src/tcvm/context.c
+index 5cce3e11d..b74a7193c 100644
+--- a/TotalCrossVM/src/tcvm/context.c
++++ b/TotalCrossVM/src/tcvm/context.c
+@@ -4,6 +4,7 @@
+ // SPDX-License-Identifier: LGPL-2.1-only
+ 
+ #include "tcvm.h"
++#include "../util/i05_shutdown_trace.h"
+ 
+ Context initContexts()
+ {
+@@ -82,6 +83,7 @@ Context newContext(ThreadHandle thread, TCObject threadObj, bool bigContextSizes
+    c->nmp.currentContext = c;
+    SETUP_MUTEX;
+    INIT_MUTEX(c->usageLock);
++   TC_I05_TRACE("CONTEXT_LOCK_INIT", c, &c->usageLockMutex);
+       
+    if (mainContext != null && c != null) // for the first context, it will be created later
+       c->OutOfMemoryErrorObj = createObject(c, "java.lang.OutOfMemoryError"); // create the exception and prevent the exception from being collected. Note that there's no need to lock the msg and trace strings inside of it.
+@@ -91,6 +93,7 @@ Context newContext(ThreadHandle thread, TCObject threadObj, bool bigContextSizes
+ void deleteContext(Context c, bool destroyThread)
+ {
+    int32 i;
++   TC_I05_TRACE("CONTEXT_DELETE_BEGIN", c, &c->usageLockMutex);
+    if (c->thread && destroyThread) // destroy the thread
+       threadDestroy(c->thread, false);
+    LOCKVAR(omm);
+@@ -103,6 +106,7 @@ void deleteContext(Context c, bool destroyThread)
+    if (c->OutOfMemoryErrorObj != null) setObjectLock(c->OutOfMemoryErrorObj, UNLOCKED);
+    UNLOCKVAR(omm);
+    xfree(c->litebasePtr); // free litebase pointer
++   TC_I05_TRACE("CONTEXT_LOCK_DESTROY", c, &c->usageLockMutex);
+    DESTROY_MUTEX(c->usageLock);
+    heapDestroy(c->heap);
+ }
+diff --git a/TotalCrossVM/src/tcvm/tcthread.c b/TotalCrossVM/src/tcvm/tcthread.c
+index c0ae73dca..cfdbcbbc3 100644
+--- a/TotalCrossVM/src/tcvm/tcthread.c
++++ b/TotalCrossVM/src/tcvm/tcthread.c
+@@ -4,6 +4,7 @@
+ // SPDX-License-Identifier: LGPL-2.1-only
+ 
+ #include "tcvm.h"
++#include "../util/i05_shutdown_trace.h"
+ 
+ void executeThreadRun(Context context, TCObject thread);
+ 
+@@ -73,12 +74,15 @@ void threadDestroyAll()
+ {     
+    Context c;              
+    int32 i;
++   TC_I05_TRACE("THREAD_DESTROY_ALL_BEGIN", null, null);
+    for (i = 0; i < MAX_CONTEXTS; i++)
+       if ((c=contexts[i]) != null && c->thread != null)
+       {
++         TC_I05_TRACE("THREAD_DESTROY_REQUEST", c, &c->usageLockMutex);
+          threadDestroy(c->thread,false);
+          c->thread = null;
+       }
++   TC_I05_TRACE("THREAD_DESTROY_ALL_END", null, null);
+ }
+ 
+ void freeMutex(int32 hash, VoidP pmutex)
+@@ -119,4 +123,4 @@ void unlockMutex(size_t address)
+ {
+    MUTEX_TYPE* mutex = htGetPtr(&htMutexes, address);
+    RELEASE_MUTEX_VAR(*mutex);
+-}
+\ No newline at end of file
++}
+diff --git a/TotalCrossVM/src/tcvm/tcvm.c b/TotalCrossVM/src/tcvm/tcvm.c
+index 4f0b8e47b..3027a8852 100644
+--- a/TotalCrossVM/src/tcvm/tcvm.c
++++ b/TotalCrossVM/src/tcvm/tcvm.c
+@@ -5,6 +5,7 @@
+ // SPDX-License-Identifier: LGPL-2.1-only
+ 
+ #include "tcvm.h"
++#include "../util/i05_shutdown_trace.h"
+ 
+ #if defined(TC_ENABLE_COMPILED_DISPATCH)
+ #include "tcir_runtime.h"
+@@ -261,7 +262,9 @@ TC_API TValue executeMethod(Context context, Method method, ...)
+ 
+    // First, check if it's safe to execute over this context
+    thread = threadGetCurrent();
++   TC_I05_TRACE("EXECUTE_METHOD_LOCK_BEGIN", context, &context->usageLockMutex);
+    LOCKVAR(context->usageLock);
++   TC_I05_TRACE("EXECUTE_METHOD_LOCKED", context, &context->usageLockMutex);
+    if (thread != null && context->usageOwner != thread)
+    {
+       if (context->usageOwner != null)
+@@ -274,8 +277,11 @@ TC_API TValue executeMethod(Context context, Method method, ...)
+          do
+          {
+             UNLOCKVAR(context->usageLock);
++            TC_I05_TRACE("EXECUTE_METHOD_WAIT_UNLOCKED", context, &context->usageLockMutex);
+             Sleep(1); // force a context switch (so the other thread can release the context at some point)
++            TC_I05_TRACE("EXECUTE_METHOD_WAIT_LOCK_BEGIN", context, &context->usageLockMutex);
+             LOCKVAR(context->usageLock);
++            TC_I05_TRACE("EXECUTE_METHOD_WAIT_LOCKED", context, &context->usageLockMutex);
+          }
+          while (context->usageOwner != null); // while this context is not released
+ #ifndef ENABLE_TRACE
+@@ -288,6 +294,7 @@ TC_API TValue executeMethod(Context context, Method method, ...)
+ #ifdef ENABLE_TRACE
+    TRACE("T %08d %X %X %05d - Context acquired; usageCount=%d", getTimeStamp(), thread, context, ++context->ccon, context->usageCount);
+ #endif
++   TC_I05_TRACE("EXECUTE_METHOD_ENTRY_UNLOCK", context, &context->usageLockMutex);
+    UNLOCKVAR(context->usageLock);
+ 
+    // push the method being called so a stack trace can take that method into consideration
+@@ -1239,12 +1246,17 @@ finishMethod:
+ #endif
+ 
+    // We are finished with this context, so decrement usage count (and release it, if we are not using it anymore)
++   if (destroyingApplication && TC_I05_IS_TARGET_CONTEXT_THREAD(context, thread))
++      TC_I05_BARRIER("tc-i05-context-return", context, &context->usageLockMutex);
++   TC_I05_TRACE("EXECUTE_METHOD_RETURN_LOCK_BEGIN", context, &context->usageLockMutex);
+    LOCKVAR(context->usageLock);
++   TC_I05_TRACE("EXECUTE_METHOD_RETURN_LOCKED", context, &context->usageLockMutex);
+    if (--context->usageCount == 0)
+       context->usageOwner = null;
+ #ifdef ENABLE_TRACE
+    TRACE("T %08d %X %X %05d - Context released; usageCount=%d", getTimeStamp(), thread, context, ++context->ccon, context->usageCount);
+ #endif
++   TC_I05_TRACE("EXECUTE_METHOD_RETURN_UNLOCK", context, &context->usageLockMutex);
+    UNLOCKVAR(context->usageLock);
+ 
+    return returnedValue;
+diff --git a/TotalCrossVM/src/util/i05_shutdown_trace.h b/TotalCrossVM/src/util/i05_shutdown_trace.h
+new file mode 100644
+index 000000000..c6feb9d1f
+--- /dev/null
++++ b/TotalCrossVM/src/util/i05_shutdown_trace.h
+@@ -0,0 +1,37 @@
++// Copyright (C) 2026 Amalgam Solucoes em TI Ltda
++//
++// SPDX-License-Identifier: LGPL-2.1-only
++
++#ifndef TC_I05_SHUTDOWN_TRACE_H
++#define TC_I05_SHUTDOWN_TRACE_H
++
++#if defined(ANDROID) && defined(TC_I05_SHUTDOWN_DIAGNOSTICS)
++void tcI05TraceInit(void);
++void tcI05Trace(const char* event, const void* object, const void* resource);
++void tcI05WaitAtBarrier(const char* name, const void* object, const void* resource);
++void tcI05SetTargetContext(const void* context, const void* thread);
++int tcI05IsTargetContextThread(const void* context, const void* thread);
++#define TC_I05_TRACE(event, object, resource) \
++   tcI05Trace((event), (const void*)(object), (const void*)(resource))
++#define TC_I05_TRACE_INIT() tcI05TraceInit()
++#if defined(TC_I05_DETERMINISTIC_BARRIERS)
++#define TC_I05_BARRIER(name, object, resource) \
++   tcI05WaitAtBarrier((name), (const void*)(object), (const void*)(resource))
++#define TC_I05_SET_TARGET_CONTEXT(context, thread) \
++   tcI05SetTargetContext((const void*)(context), (const void*)(thread))
++#define TC_I05_IS_TARGET_CONTEXT_THREAD(context, thread) \
++   tcI05IsTargetContextThread((const void*)(context), (const void*)(thread))
++#else
++#define TC_I05_BARRIER(name, object, resource) ((void)0)
++#define TC_I05_SET_TARGET_CONTEXT(context, thread) ((void)0)
++#define TC_I05_IS_TARGET_CONTEXT_THREAD(context, thread) 0
++#endif
++#else
++#define TC_I05_TRACE(event, object, resource) ((void)0)
++#define TC_I05_TRACE_INIT() ((void)0)
++#define TC_I05_BARRIER(name, object, resource) ((void)0)
++#define TC_I05_SET_TARGET_CONTEXT(context, thread) ((void)0)
++#define TC_I05_IS_TARGET_CONTEXT_THREAD(context, thread) 0
++#endif
++
++#endif

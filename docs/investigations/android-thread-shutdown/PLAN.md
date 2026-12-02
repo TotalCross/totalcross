@@ -43,10 +43,9 @@ reference.
   `6beef491f28c63aa364d3661dd5c37ccff01fb0d`.
 - [x] M1: map current and historical shutdown/lifetime paths, establish
   independent-fix baseline, and attempt a clean reproducer on common master.
-- [ ] M2–M3: capture actionable native failure evidence and establish resource
-  ownership and causal ordering, using bounded experiments. Current master
-  reproduces at 1/1; context mutex teardown and file finalization are the two
-  current hypotheses.
+- [x] M2–M3: captured a matching native tombstone and used a host-controlled
+  barrier to prove that the worker's `Context.usageLock` is destroyed before
+  its `executeMethod()` return-path lock.
 - [ ] M4–M5: implement only an evidence-backed candidate and validate it on the
   API 30 ARM64 emulator plus applicable hosted desktop builds.
 - [ ] M6: assess issue scope, consolidate evidence and reports, commit, push,
@@ -56,9 +55,10 @@ reference.
 
 The failure is `FORTIFY: pthread_mutex_lock called on a destroyed mutex`,
 followed by SIGABRT in a worker during a file-I/O shutdown probe. The historical
-campaign did not retain a native stack, mutex owner, or exact failing native
-operation. Do not attribute the failure to `File.writeBytes`, stdio, SQLite,
-TotalCross, or a graphics path without evidence.
+campaign and first common-master run did not retain a native stack, mutex owner,
+or exact failing native operation. The later deterministic diagnostic
+reproduction identifies the worker context's `usageLockMutex` and the
+`executeMethod()` return-path lock as the concrete failure mechanism.
 
 The source areas to trace are the Java `MainWindow.exit()` request path, Android
 `Launcher4A` and native VM termination, Android thread/context lifecycle,
@@ -116,11 +116,17 @@ production diff.
   The normal, active-worker, SQLite, and post-permission-grant modes completed.
 - Android teardown does not join worker threads before finalizers and context
   mutex destruction. Separately, finalizers close `File` objects while a
-  worker may still be in `fwrite()`. Both are plausible until mutex identity
-  and ordering are captured.
+  worker may still be in `fwrite()`. The deterministic barrier later showed
+  that the FORTIFY occurs at the worker context mutex after the write loop;
+  file finalization is a separate unsafe lifetime window.
 - A temporary 2.5-second delay after VM teardown did not reproduce because it
   allowed the worker to finish; without a controlled worker barrier, this is
   scheduling-confounded and not a candidate fix.
+- The controlled barrier held `Thread-2` at the `executeMethod()` context
+  release, recorded the context and mutex addresses, let main-thread
+  `destroyContexts()` destroy that mutex, then released the worker to reproduce
+  FORTIFY at the same address. Matching Build ID and disassembly confirm the
+  exact lock operation; see `evidence/causal-context-lock.md`.
 
 ## Decision Log
 
@@ -164,11 +170,11 @@ the candidate correction.
 
 ## Outcomes & Retrospective
 
-M1 is complete. Historical evidence establishes one clean destroyed-mutex
-abort and common master reproduces it in one file-I/O run, but neither result
-establishes root cause. See `evidence/INDEX.md` and
-`evidence/current-master-probe-results.json` for artifact identities and test
-details.
+M1–M3 are complete. Historical and common-master runs reproduce I05, and the
+deterministic diagnostic barrier establishes the exact destroyed mutex and
+ordering. See `evidence/INDEX.md`,
+`evidence/current-master-probe-results.json`, and
+`evidence/causal-context-lock.md` for artifact identities and details.
 
 ## Revision Note
 

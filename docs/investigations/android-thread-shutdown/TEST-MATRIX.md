@@ -10,7 +10,7 @@ Diagnostic and production-configuration results must be listed separately.
 
 | Scenario | Common master | Diagnostic | Candidate production | Notes |
 | --- | --- | --- | --- | --- |
-| Clean historical file-I/O shutdown reproducer | FAIL | NOT_RUN | NOT_RUN | Common master: 1/1 abort; diagnostic recapture pending |
+| Clean historical file-I/O shutdown reproducer | FAIL | FAIL | NOT_RUN | Common master: uninstrumented 1/1 abort; diagnostic barrier deterministically aborts on the same context mutex |
 | Normal `MainWindow.exit()` | PASS | NOT_RUN | NOT_RUN | Common master: 1 run |
 | Repeated startup and graceful termination | NOT_RUN | NOT_RUN | NOT_RUN | |
 | Exit during active file writes | NOT_RUN | NOT_RUN | NOT_RUN | |

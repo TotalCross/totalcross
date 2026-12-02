@@ -7,8 +7,8 @@ SPDX-License-Identifier: LGPL-2.1-only
 
 ## State
 
-- Active milestone: M2–M3 — diagnostic capture and causal ordering.
-- Last commit: `a340ea05c` (`docs(android): start thread shutdown investigation`).
+- Active milestone: M4–M5 — candidate correction and production validation.
+- Last pushed milestone commit: `c952590d2` (`docs(android): record shutdown baseline`).
 - Starting source: `6beef491f28c63aa364d3661dd5c37ccff01fb0d`.
 - Starting tree: `9ddcd0275dad076260e3a60169ab1da870351252`.
 - Worktree: `/Users/flsobral/.codex/worktrees/android-thread-shutdown`.
@@ -25,14 +25,16 @@ SPDX-License-Identifier: LGPL-2.1-only
 
 ## Next Concrete Action
 
-Add temporary, default-off native trace points for `Context.usageLock`
-initialization/destruction and `executeMethod()` lock attempts, plus file-write
-and file-close entry/return. Build a diagnostic Android ARM64 package and run
-one file-I/O shutdown probe. Correlate its FORTIFY address with the traced
-mutex/resource lifecycle. If the trace is not decisive, add a FIFO barrier
-before `fwrite()` and hold Android exit after VM teardown so the host can
-release the worker deterministically. Keep all diagnostic source changes out
-of the production candidate.
+M2–M3 are complete. The common-master diagnostic barrier proves that
+`destroyContexts()` destroys a worker's `Context.usageLock` while the worker is
+held inside the `executeMethod()` return path; releasing it deterministically
+reproduces FORTIFY at that same mutex. See `evidence/causal-context-lock.md`
+and `evidence/diagnostic-trace.patch`. Temporary instrumentation has been
+removed from the candidate source. Complete M4–M5 review, record final
+production artifact hashes and API 30 results, then commit and push the
+candidate/final report. Closeout must restore emulator app-op/runtime
+permission state, restore the prior I08 app only if a verified APK is
+available, and stop `emulator-5554`.
 
 ## Validation Completed
 
@@ -51,16 +53,20 @@ of the production candidate.
   and worker-requested exit remain untested.
 - A 2.5-second exit hold without a worker barrier suppressed the failure by
   changing scheduling; this is confounded evidence, not a pass or correction.
-- Existing readable tombstones were unrelated older EGL crashes. The I05
-  process had `ApplicationExitInfo` reason EXIT_SELF, status 3, and no trace.
+- Existing readable tombstones were unrelated older EGL crashes. The initial
+  uninstrumented I05 process had `ApplicationExitInfo` reason EXIT_SELF,
+  status 3, and no native trace. A later deterministic diagnostic run retained
+  a matching tombstone and proved the exact `usageLock` lifecycle.
 
 ## Deferred Validation
 
-- Actionable I05 native stack and mutex owner: not captured; trace experiment
-  is the next step.
-- Ten clean file-I/O cycles: deferred until diagnostic capture is improved.
-- Candidate fix and regression matrix: not started; no causal correction is
-  justified yet.
+- Current-master deterministic failure capture and exact mutex owner: PASS;
+  see `evidence/causal-context-lock.md`.
+- Candidate production build and API 30 scenario matrix: active; results will
+  be recorded in `TEST-MATRIX.md` and `evidence/INDEX.md`.
+- Hosted desktop compile/link validation: pending; current candidate changes
+  are enclosed in Android preprocessor branches, and no narrow reusable
+  workflow trigger has been identified.
 - Restore emulator app/op state and prior I08 app package at closeout if its
   original APK remains available.
 
@@ -68,10 +74,12 @@ of the production candidate.
 
 - Common baseline remains the exact `origin/master` start commit.
 - Do not merge independent PR branches into the candidate worktree.
-- Repeated probabilistic runs wait until capture is improved.
+- Do not use probabilistic stress as causal proof; the deterministic barrier
+  is the causal record, while production cycles are regression evidence.
 
 ## Resume
 
-Read this checkpoint, then the diagnostic trace and barrier paths in
-`PLAN.md`. Use `evidence/INDEX.md` and `evidence/current-master-probe-results.json`
-for baseline identities; keep the full logs under `/tmp/android-thread-shutdown`.
+Read this checkpoint, then the candidate diff and final validation table. Use
+`evidence/INDEX.md`, `evidence/current-master-probe-results.json`, and
+`evidence/causal-context-lock.md` for baseline and causal identities; keep the
+full logs under `/tmp/android-thread-shutdown`.

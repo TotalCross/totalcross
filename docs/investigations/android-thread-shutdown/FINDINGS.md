@@ -39,9 +39,9 @@ its heap. This leaves a plausible use-after-destroy window for worker code.
 `runFinalizers()` invokes finalizers for objects in use and on the lock list.
 The `File` finalizer closes an open file. The POSIX implementation of
 `fileWriteBytes()` calls `fwrite()` using a copied `NATIVE_FILE` handle.
-Concurrent finalizer close and worker write is another plausible lifetime
-violation. The common-master file-I/O probe did fail during a 1 MiB write, but
-the reported mutex address has not yet been matched to either owner.
+Concurrent finalizer close and worker write is a separate unsafe lifetime
+window observed in the trace; it is not the owner of the destroyed mutex
+identified below.
 
 The relevant shutdown files compared with historical product revision
 `5464c21e3107e3f1ce9c287b724829e2bb870c1d` have no material change to the
@@ -53,14 +53,29 @@ common master without either overlay.
 
 ## Causal Assessment
 
-The current-master failure is reproduced once on the clean historical fixture
-and retains the same FORTIFY/SIGABRT signature. It occurs on `Thread-2` while
-the probe reports `WRITE_BEGIN`; this establishes timing correlation only. The
-mutex owner, native frame, and exact lock call remain unknown. Context
-`usageLock` teardown and concurrent `FILE` finalization remain competing
-hypotheses. A delayed-exit experiment without a deterministic worker barrier
-did not reproduce and is scheduling-confounded; it is neither fix evidence nor
-evidence against either hypothesis.
+The current-master uninstrumented failure reproduced on `Thread-2` with the
+historical FORTIFY/SIGABRT signature, but its own native stack was not retained.
+The deterministic diagnostic reproduction identifies the destroyed mutex as
+the worker context's `usageLockMutex` and the failing operation as the
+`pthread_mutex_lock()` in `executeMethod()` while releasing the context after
+the Java `run()` method returns.
+
+The proven order is: Android main-thread exit begins; `threadDestroyAll()` does
+not cancel or join Android workers; finalizers and `destroyContexts()` run;
+`deleteContext()` destroys the worker context's `usageLockMutex` and frees its
+heap; the still-running worker resumes and locks that destroyed mutex. The
+host-controlled barrier captured the context and mutex addresses, then released
+the worker and reproduced FORTIFY at the same mutex. The matching tombstone
+Build ID and disassembly map the lock to `executeMethod()+0x3970` and
+`context + 0x610`. Detailed evidence is in
+`evidence/causal-context-lock.md`.
+
+The trace separately observed a file finalizer closing the file while the
+worker wrote. The deterministic FORTIFY happened later, after the write loop,
+at the context mutex. Concurrent file finalization remains an unsafe shutdown
+ordering in the same scenario, but it is not the established owner of the
+reported mutex. The earlier delayed-exit run remains scheduling-confounded and
+is not evidence for or against the cause.
 
 ## Scope and Issue #432
 

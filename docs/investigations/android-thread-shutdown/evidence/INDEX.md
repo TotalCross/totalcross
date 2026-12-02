@@ -53,3 +53,28 @@ SPDX-License-Identifier: LGPL-2.1-only
 Append one compact record per material experiment. Store full logs outside
 tracked source; preserve only short relevant excerpts, hashes, and retrieval
 instructions here.
+
+## M2–M3: Native Capture and Causal Ordering
+
+- Deterministic diagnostic baseline: source
+  `6beef491f28c63aa364d3661dd5c37ccff01fb0d`, API 30 ARM64 emulator
+  `emulator-5554`.
+- Diagnostic APK SHA-256
+  `5a85892306eabd8544214511bc07dc746150b1039d6a3cbf3e67d8e1e1dce7d7`;
+  diagnostic `libtcvm.so` SHA-256
+  `e82933c1c08fcbfe4f5cebe3c413313f12f8a13a6f6c4047c39031e10e3e4983`;
+  Build ID `07379ca004714c6d86570ef4f05ced6452ffa68b`.
+- Process 6944, worker `Thread-2` TID 6977. The barrier held context
+  `0xb400007a1cc66df8` before its return-path usage lock; mutex
+  `0xb400007a1cc67408`. Main-thread `destroyContexts()` destroyed this mutex
+  while the worker waited. Releasing the worker produced FORTIFY at the same
+  address. The tombstone stack is recorded in
+  `causal-context-lock.md`; raw trace and tombstone remain under
+  `/tmp/android-thread-shutdown/barrier4/`.
+- `diagnostic-trace.patch` preserves the temporary capture changes. All
+  instrumentation, compile definitions, and exit holds were removed from the
+  production candidate.
+- Candidate diagnostic hold run (earlier Android active-thread guard): APK
+  SHA-256 `ed85c9825169a3ad5e489b7f208246d8c067a1125811931b5ff26c5d63af36c0`.
+  It logged cleanup skipped with a live worker and no destroyed-mutex abort;
+  the 20-second hold makes it diagnostic-only, not production evidence.
