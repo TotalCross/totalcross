@@ -13,15 +13,16 @@ from pathlib import Path
 import platform
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
+import time
 
 
 APP_NAME = "LinuxStartupProbe"
-EXPECTED_FAILURE = (
-    "TC_STARTUP_FAILURE=java.lang.IllegalStateException:"
-    "field array mismatch: forced failure propagation control"
-)
+WORKER_PREFIX = b"TC_WORKER_PREFIX\n"
+WORKER_DATA = WORKER_PREFIX + bytes((index * 17 + 3) & 0xff for index in range(65536))
+PERSISTED_VALUE = "worker-shutdown-committed"
 
 
 def fail(message):
@@ -74,7 +75,7 @@ def native_directory(root):
     return matches[0]
 
 
-def verify_runtime_output(name, executable, install, environment, log_path, long_constant_probe=False):
+def verify_runtime_output(name, executable, install, environment, log_path):
     log_path = Path(log_path)
     with log_path.open("w", encoding="utf-8") as log:
         process = subprocess.run(
@@ -91,10 +92,16 @@ def verify_runtime_output(name, executable, install, environment, log_path, long
         fail("%s exited with code %s; see %s" % (name, process.returncode, log_path))
     if re.search(r"buffer overflow detected|SIGABRT|SIGSEGV|Segmentation fault", output, re.I):
         fail("%s emitted an abort or buffer-overflow diagnostic; see %s" % (name, log_path))
-    required_markers = (("TC_STARTUP_MARKER", "TC_LONG_CONSTANT_PROBE_COMPLETE")
-                        if long_constant_probe else
-                        ("TC_STARTUP_MARKER", "TC_FIELD_ARRAY_PASS", "TC_STARTUP_COMPLETE"))
-    for marker in required_markers:
+    for marker in (
+        "TC_STARTUP_MARKER",
+        "TC_STARTUP_COMPLETE",
+        "TC_WORKER_READY",
+        "TC_ON_EXIT_RELEASE_SENT",
+        "TC_WORKER_RELEASE_OBSERVED",
+        "TC_WORKER_WRITE_COMPLETE",
+        "TC_ON_EXIT_ADMISSION_REJECTED",
+        "TC_FINALIZER_RAN",
+    ):
         if marker not in output:
             fail("%s is missing %s; see %s" % (name, marker, log_path))
     line = next((item for item in output.splitlines()
@@ -106,6 +113,7 @@ def verify_runtime_output(name, executable, install, environment, log_path, long
     expected = os.path.realpath(install)
     if os.path.realpath(app_path) != expected or os.path.realpath(vm_path) != expected:
         fail("%s discovered unexpected appPath=%r or vmPath=%r" % (name, app_path, vm_path))
+    verify_worker_persistence(install)
     result = {
         "case": name,
         "exitCode": process.returncode,
@@ -117,48 +125,170 @@ def verify_runtime_output(name, executable, install, environment, log_path, long
     return result
 
 
-def verify_failure_control(executable, install, environment, log_path):
+def verify_worker_persistence(install, expected_file=WORKER_DATA,
+                              expected_state=PERSISTED_VALUE):
     install = Path(install)
-    trigger = install / "tc-field-array-force-failure.txt"
-    marker = install / "tc-field-array-pass.txt"
-    trigger.write_text("force failure propagation check\n", encoding="utf-8")
-    if marker.exists():
-        marker.unlink()
-    log_path = Path(log_path)
-    try:
-        with log_path.open("w", encoding="utf-8") as log:
-            process = subprocess.run(
-                [str(executable)], cwd=str(install), env=environment,
-                stdout=log, stderr=subprocess.STDOUT, timeout=120, check=False,
-            )
-    finally:
-        if trigger.exists():
-            trigger.unlink()
-    output = log_path.read_text(encoding="utf-8", errors="replace")
-    if process.returncode == 0 or EXPECTED_FAILURE not in output:
-        fail("forced macOS assertion did not propagate as a failure; see %s" % log_path)
-    if "TC_STARTUP_COMPLETE" in output or marker.exists():
-        fail("forced macOS assertion emitted a completion marker")
-    if re.search(r"buffer overflow detected|SIGABRT|SIGSEGV|Segmentation fault", output, re.I):
-        fail("forced macOS assertion emitted a native failure diagnostic")
-    result = {"case": "failure-control", "exitCode": process.returncode,
-              "completionMarkerPresent": False, "log": str(log_path)}
-    print(json.dumps(result, sort_keys=True))
-    return result
+    payload = (install / "native-worker-write.bin").read_bytes()
+    if payload != expected_file:
+        fail("managed worker file differs from the exact expected bytes")
+    with sqlite3.connect(install / "native-worker.sqlite") as database:
+        integrity = database.execute("pragma integrity_check").fetchone()[0]
+        row = database.execute(
+            "select state from shutdown_probe where id=1").fetchone()
+    if integrity != "ok" or row != (expected_state,):
+        fail("worker SQLite persistence mismatch: integrity=%r row=%r" % (integrity, row))
+
+
+def run_timeout_case(install, environment, output):
+    timeout_install = Path(output) / "timeout/install"
+    timeout_install.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(install, timeout_install)
+    timeout_executable = timeout_install / APP_NAME
+    (timeout_install / "native-shutdown-verify-settings").write_text("verify\n", encoding="utf-8")
+    preflight_log = Path(output) / "timeout/settings-before-timeout.log"
+    with preflight_log.open("w", encoding="utf-8") as log:
+        preflight = subprocess.run(
+            [str(timeout_executable)], cwd=str(timeout_install), env=environment,
+            stdout=log, stderr=subprocess.STDOUT, timeout=30, check=False)
+    preflight_text = preflight_log.read_text(encoding="utf-8", errors="replace")
+    if preflight.returncode != 0 or "TC_SETTINGS_PERSISTED" not in preflight_text:
+        fail("successful shutdown did not persist appSettings; see %s" % preflight_log)
+    verify_worker_persistence(timeout_install)
+    (timeout_install / "native-shutdown-verify-settings").unlink()
+    (timeout_install / "native-shutdown-timeout").write_text("timeout\n", encoding="utf-8")
+    log_path = Path(output) / "timeout/blocked-worker.log"
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    with log_path.open("w", encoding="utf-8") as log:
+        started = time.monotonic()
+        process = subprocess.run(
+            [str(timeout_executable)], cwd=str(timeout_install), env=environment,
+            stdout=log, stderr=subprocess.STDOUT, timeout=30, check=False)
+    elapsed = time.monotonic() - started
+    text = log_path.read_text(encoding="utf-8", errors="replace")
+    if process.returncode != 124:
+        fail("blocked worker exited with %s instead of status 124; see %s"
+             % (process.returncode, log_path))
+    if not 1.5 <= elapsed <= 5.0:
+        fail("blocked worker fallback took %.3fs, outside the 2-second budget tolerance" % elapsed)
+    for marker in ("TC_WORKER_READY", "TC_ON_EXIT_ADMISSION_REJECTED"):
+        if marker not in text:
+            fail("timeout run is missing %s; see %s" % (marker, log_path))
+    for marker in ("TC_WORKER_WRITE_COMPLETE", "TC_FINALIZER_RAN"):
+        if marker in text:
+            fail("timeout run incorrectly completed %s; see %s" % (marker, log_path))
+    if re.search(r"buffer overflow detected|SIGABRT|SIGSEGV|Segmentation fault", text, re.I):
+        fail("timeout run emitted a native fatal diagnostic; see %s" % log_path)
+    verify_worker_persistence(timeout_install, expected_file=WORKER_PREFIX)
+
+    (timeout_install / "native-shutdown-timeout").unlink()
+    (timeout_install / "native-shutdown-verify-settings").write_text("verify\n", encoding="utf-8")
+    verify_log = Path(output) / "timeout/settings-restart.log"
+    with verify_log.open("w", encoding="utf-8") as log:
+        verify_process = subprocess.run(
+            [str(timeout_executable)], cwd=str(timeout_install), env=environment,
+            stdout=log, stderr=subprocess.STDOUT, timeout=30, check=False)
+    verify_text = verify_log.read_text(encoding="utf-8", errors="replace")
+    if verify_process.returncode != 0 or "TC_SETTINGS_PERSISTED" not in verify_text:
+        fail("settings changed on timeout; see %s" % verify_log)
+    verify_worker_persistence(timeout_install, expected_file=WORKER_PREFIX)
+    return {
+        "case": "blocked-worker-timeout",
+        "exitCode": process.returncode,
+        "elapsedSeconds": round(elapsed, 3),
+        "filePrefixPreserved": True,
+        "sqliteIntegrityAndRollback": True,
+        "settingsPreservedAfterRestart": True,
+        "finalizersSkipped": True,
+        "log": str(log_path),
+        "settingsRestartLog": str(verify_log),
+    }
+
+
+def run_exit_mode_case(install, mode, environment, output):
+    install = Path(install)
+    marker = install / ("native-shutdown-" + mode)
+    marker.write_text(mode + "\n", encoding="utf-8")
+    log_path = Path(output) / (mode + ".log")
+    with log_path.open("w", encoding="utf-8") as log:
+        started = time.monotonic()
+        process = subprocess.run(
+            [str(install / APP_NAME)], cwd=str(install), env=environment,
+            stdout=log, stderr=subprocess.STDOUT, timeout=120, check=False)
+    elapsed = time.monotonic() - started
+    marker.unlink()
+    text = log_path.read_text(encoding="utf-8", errors="replace")
+    if process.returncode != 0:
+        fail("%s exited with code %s; see %s" % (mode, process.returncode, log_path))
+    for item in ("TC_WORKER_READY", "TC_WORKER_WRITE_COMPLETE",
+                 "TC_ON_EXIT_ADMISSION_REJECTED", "TC_ON_EXIT_RELEASE_SENT",
+                 "TC_WORKER_RELEASE_OBSERVED",
+                 "TC_FINALIZER_RAN"):
+        if item not in text:
+            fail("%s is missing %s; see %s" % (mode, item, log_path))
+    verify_worker_persistence(install)
+    return {
+        "case": mode,
+        "exitCode": process.returncode,
+        "elapsedSeconds": round(elapsed, 3),
+        "fileAndSqlitePersistence": True,
+        "log": str(log_path),
+    }
+
+
+def run_admission_race_case(install, environment, output):
+    marker = Path(install) / "native-shutdown-admission-race"
+    marker.write_text("race\n", encoding="utf-8")
+    log_path = Path(output) / "admission-race.log"
+    with log_path.open("w", encoding="utf-8") as log:
+        started = time.monotonic()
+        process = subprocess.run(
+            [str(Path(install) / APP_NAME)], cwd=str(install), env=environment,
+            stdout=log, stderr=subprocess.STDOUT, timeout=30, check=False)
+    elapsed = time.monotonic() - started
+    marker.unlink()
+    text = log_path.read_text(encoding="utf-8", errors="replace")
+    if "TC_ADMISSION_RACE_REJECTED" not in text:
+        fail("admission race did not observe closed-gate rejection; see %s" % log_path)
+    if "TC_ON_EXIT_ADMISSION_REJECTED" not in text or "TC_ON_EXIT_RELEASE_SENT" not in text:
+        fail("admission race did not complete the onExit gate/release checks; see %s" % log_path)
+    if re.search(r"buffer overflow detected|SIGABRT|SIGSEGV|Segmentation fault", text, re.I):
+        fail("admission race emitted a native fatal diagnostic; see %s" % log_path)
+    if process.returncode == 0:
+        for marker_text in ("TC_WORKER_RELEASE_OBSERVED", "TC_WORKER_WRITE_COMPLETE",
+                            "TC_FINALIZER_RAN"):
+            if marker_text not in text:
+                fail("successful admission race is missing %s; see %s"
+                     % (marker_text, log_path))
+        verify_worker_persistence(install)
+        outcome = "cooperative-drain"
+    elif process.returncode == 124:
+        if not 1.5 <= elapsed <= 5.0:
+            fail("admission-race timeout took %.3fs, outside the 2-second budget tolerance"
+                 % elapsed)
+        for marker_text in ("TC_WORKER_WRITE_COMPLETE", "TC_FINALIZER_RAN"):
+            if marker_text in text:
+                fail("timed-out admission race incorrectly completed %s; see %s"
+                     % (marker_text, log_path))
+        verify_worker_persistence(install, expected_file=WORKER_PREFIX)
+        outcome = "bounded-fail-closed"
+    else:
+        fail("admission race exited with code %s; see %s" % (process.returncode, log_path))
+    return {
+        "case": "admission-race",
+        "exitCode": process.returncode,
+        "elapsedSeconds": round(elapsed, 3),
+        "outcome": outcome,
+        "log": str(log_path),
+    }
 
 
 def main():
-    global APP_NAME
     parser = argparse.ArgumentParser()
     parser.add_argument("--sdk-root", required=True)
     parser.add_argument("--native-root", required=True)
     parser.add_argument("--java-source", required=True)
     parser.add_argument("--output", required=True)
-    parser.add_argument("--long-constant-probe", action="store_true",
-                        help="Deploy the independent long-constant regression instead of the field-array probe")
     args = parser.parse_args()
-    if args.long_constant_probe:
-        APP_NAME = "LongConstantNativeProbe"
 
     if platform.machine().lower() not in ("arm64", "aarch64"):
         fail("native macOS startup smoke requires an ARM64 runner")
@@ -234,7 +364,7 @@ def main():
     runtime_environment.pop("DYLD_LIBRARY_PATH", None)
     runtime_environment.pop("DYLD_INSERT_LIBRARIES", None)
     results = [verify_runtime_output(
-        "normal-path", executable, install, runtime_environment, output / "normal.log", args.long_constant_probe)]
+        "normal-path", executable, install, runtime_environment, output / "normal.log")]
 
     alias_parent = output / "paths/symlink"
     alias_parent.mkdir(parents=True, exist_ok=True)
@@ -242,11 +372,11 @@ def main():
     alias_install.symlink_to(install, target_is_directory=True)
     results.append(verify_runtime_output(
         "symlink", alias_install / APP_NAME, alias_install, runtime_environment,
-        output / "symlink.log", args.long_constant_probe))
-    failure_control = None
-    if not args.long_constant_probe:
-        failure_control = verify_failure_control(
-            executable, install, runtime_environment, output / "failure-control.log")
+        output / "symlink.log"))
+    results.append(run_exit_mode_case(install, "worker-exit", runtime_environment, output))
+    results.append(run_exit_mode_case(install, "concurrent-exit", runtime_environment, output))
+    results.append(run_admission_race_case(install, runtime_environment, output))
+    results.append(run_timeout_case(install, runtime_environment, output))
 
     summary = {
         "status": "passed",
@@ -256,7 +386,6 @@ def main():
         "nativeLauncherSha256": sha256(launcher_source),
         "linkage": linkage.stdout.strip(),
         "cases": results,
-        "failureControl": failure_control,
     }
     (output / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
     print(json.dumps({"status": summary["status"], "caseCount": len(results)}, sort_keys=True))

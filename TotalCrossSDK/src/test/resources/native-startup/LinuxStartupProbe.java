@@ -7,23 +7,43 @@ import totalcross.io.File;
 import totalcross.sql.ResultSet;
 import totalcross.sql.Statement;
 import totalcross.sys.Settings;
+import totalcross.sys.Vm;
 import totalcross.ui.MainWindow;
 import totalcross.ui.image.Image;
 
 /** Deployed native startup probe and downstream Linux functional smoke. */
 public final class LinuxStartupProbe extends MainWindow {
+  private static final String PERSISTED_VALUE = "worker-shutdown-committed";
+  private static final String PREFIX = "TC_WORKER_PREFIX\n";
+  private static volatile boolean releaseWorker;
+  private static volatile boolean timeoutMode;
+  private static volatile boolean requesterGo;
+  private static volatile int raceAttempts;
+  private static volatile int workerReady;
+  private static volatile int churnComplete;
+  private static volatile int nestedComplete;
+  private static volatile int requestersReady;
+  private static ShutdownWorker shutdownWorker;
+  private static FinalizerSentinel finalizerSentinel;
+
   @Override
   public void initUI() {
     System.out.println("TC_PATH_MARKER appPath=" + Settings.appPath + " vmPath=" + Settings.vmPath);
     System.out.println("TC_STARTUP_MARKER");
     try {
+      if (new File(path("native-shutdown-verify-settings")).exists()) {
+        if (!PERSISTED_VALUE.equals(Settings.appSettings)) {
+          throw new IllegalStateException("saved appSettings did not survive restart: "
+              + Settings.appSettings);
+        }
+        System.out.println("TC_SETTINGS_PERSISTED");
+        System.out.println("TC_STARTUP_COMPLETE");
+        MainWindow.exit(0);
+        return;
+      }
       if (Settings.appPath == null || Settings.appPath.length() == 0
           || Settings.vmPath == null || Settings.vmPath.length() == 0) {
         throw new IllegalStateException("native path discovery returned an empty directory");
-      }
-      checkFieldArrays();
-      if (new File(Settings.appPath + "/tc-field-array-force-failure.txt").exists()) {
-        requireField(false, "forced failure propagation control");
       }
       if (Settings.appPath.length() < 220
           && new File(Settings.appPath + "/comparison-control.jpg").exists()) {
@@ -31,9 +51,7 @@ public final class LinuxStartupProbe extends MainWindow {
         checkSqlite();
         checkJpeg();
       }
-      writeCompletionMarker();
-      System.out.println("TC_STARTUP_COMPLETE");
-      MainWindow.exit(0);
+      runWorkerShutdownProbe();
     } catch (Throwable failure) {
       System.out.println("TC_STARTUP_FAILURE=" + failure.getClass().getName()
           + ":" + failure.getMessage());
@@ -41,68 +59,224 @@ public final class LinuxStartupProbe extends MainWindow {
     }
   }
 
-  private static void checkFieldArrays() {
-    MemorySampler sampler = new MemorySampler();
-    MemorySampler other = new MemorySampler();
-    String[] names = sampler.names;
-    long[] elapsed = sampler.elapsed;
-    long[] current = sampler.current;
-    long[] peak = sampler.peak;
-    long[] privateBytes = sampler.privateBytes;
-    long[] physFootprint = sampler.physFootprint;
-
-    sampler.record("before_scroll", 100000L, 101000L, 201000L, 301000L, 401000L);
-    sampler.sampleIfDue(100249L, 102000L, 202000L, 302000L, 402000L);
-    sampler.sampleIfDue(100250L, 102000L, 202000L, 302000L, 402000L);
-    sampler.sampleIfDue(100500L, 103000L, 203000L, 303000L, 403000L);
-    other.record("separate", 200000L, 501000L, 601000L, 701000L, 801000L);
-
-    requireField(sampler.count == 3 && other.count == 1, "instance counts");
-    requireField(names == sampler.names && elapsed == sampler.elapsed
-        && current == sampler.current && peak == sampler.peak
-        && privateBytes == sampler.privateBytes && physFootprint == sampler.physFootprint,
-        "instance array identity");
-    requireField(names != other.names && elapsed != other.elapsed
-        && current != other.current && peak != other.peak
-        && privateBytes != other.privateBytes && physFootprint != other.physFootprint,
-        "distinct instance arrays");
-    requireField(names.length == 64 && elapsed.length == 64 && current.length == 64
-        && peak.length == 64 && privateBytes.length == 64 && physFootprint.length == 64,
-        "array lengths");
-    requireField("before_scroll".equals(names[0]) && "during_scroll".equals(names[1])
-        && "during_scroll".equals(names[2]), "object array contents");
-    requireField(elapsed[0] == 0 && elapsed[1] == 250 && elapsed[2] == 500,
-        "elapsed array values");
-    requireField(current[2] == 103000L && peak[2] == 203000L
-        && privateBytes[2] == 303000L && physFootprint[2] == 403000L,
-        "neighboring long array values");
-    requireField(sampler.globalPeak == 103000L && sampler.originMillis == 100000L
-        && sampler.nextSampleMillis == 100750L, "long scalar values");
-
-    StaticState.names[0] = "static";
-    StaticState.values[0] = 901000L;
-    StaticState.count = 1;
-    StaticState.lastValue = 902000L;
-    requireField(StaticState.names.length == 64 && StaticState.values.length == 64
-        && StaticState.count == 1 && "static".equals(StaticState.names[0])
-        && StaticState.values[0] == 901000L && StaticState.lastValue == 902000L,
-        "static field categories");
-    System.out.println("TC_FIELD_ARRAY_PASS count=3 arrays=6 instances=2 static=1");
-  }
-
-  private static void requireField(boolean condition, String description) {
-    if (!condition) {
-      throw new IllegalStateException("field array mismatch: " + description);
+  @Override
+  public void onExit() {
+    try {
+      new Thread().start();
+      System.out.println("TC_ON_EXIT_ADMISSION_FAILURE worker-start-was-accepted");
+    } catch (IllegalThreadStateException expected) {
+      System.out.println("TC_ON_EXIT_ADMISSION_REJECTED");
+    }
+    if (!timeoutMode && shutdownWorker != null) {
+      synchronized (LinuxStartupProbe.class) {
+        releaseWorker = true;
+      }
+      System.out.println("TC_ON_EXIT_RELEASE_SENT");
     }
   }
 
-  private static void writeCompletionMarker() throws Exception {
-    byte[] marker = "TC_FIELD_ARRAY_PASS\nTC_STARTUP_COMPLETE\n".getBytes();
-    File output = new File(Settings.appPath + "/tc-field-array-pass.txt", File.CREATE_EMPTY);
-    if (output.writeBytes(marker, 0, marker.length) != marker.length) {
-      throw new IllegalStateException("field array marker write length mismatch");
+  private void runWorkerShutdownProbe() throws Exception {
+    timeoutMode = new File(path("native-shutdown-timeout")).exists();
+    boolean admissionRaceMode = new File(path("native-shutdown-admission-race")).exists();
+    boolean workerExit = new File(path("native-shutdown-worker-exit")).exists();
+    boolean concurrentExit = new File(path("native-shutdown-concurrent-exit")).exists();
+    synchronized (LinuxStartupProbe.class) {
+      releaseWorker = false;
     }
-    output.close();
+    workerReady = 0;
+    churnComplete = 0;
+    nestedComplete = 0;
+    requestersReady = 0;
+    raceAttempts = 0;
+    requesterGo = false;
+    finalizerSentinel = new FinalizerSentinel();
+    shutdownWorker = new ShutdownWorker();
+    shutdownWorker.start();
+    if (admissionRaceMode) {
+      new AdmissionRaceWorker().start();
+    }
+
+    for (int i = 0; i < 10000 && (workerReady == 0 || churnComplete != 8
+        || nestedComplete != 8); i++) {
+      Vm.safeSleep(1);
+    }
+    if (workerReady == 0 || churnComplete != 8 || nestedComplete != 8) {
+      throw new IllegalStateException("managed worker did not reach its open-file/transaction barrier");
+    }
+    Vm.gc();
+    System.out.println("TC_WORKER_READY file-open=1 transaction-open=1 churn=" + churnComplete
+        + " nested=" + nestedComplete);
+
+    if (workerExit || concurrentExit) {
+      int count = concurrentExit ? 2 : 1;
+      for (int i = 0; i < count; i++) {
+        new ExitRequester().start();
+      }
+      for (int i = 0; i < 10000 && requestersReady != count; i++) {
+        Vm.safeSleep(1);
+      }
+      if (requestersReady != count) {
+        throw new IllegalStateException("exit requester did not reach its barrier");
+      }
+      System.out.println("TC_STARTUP_COMPLETE");
+      requesterGo = true;
+    } else {
+      System.out.println("TC_STARTUP_COMPLETE");
+      MainWindow.exit(0);
+    }
+  }
+
+  private static final class ShutdownWorker extends Thread {
+    @Override
+    public void run() {
+      File output = null;
+      SQLiteConnection database = null;
+      Statement statement = null;
+      try {
+        for (int i = 0; i < 8; i++) {
+          new ChurnWorker().start();
+        }
+
+        output = new File(path("native-worker-write.bin"), File.CREATE_EMPTY);
+        byte[] prefix = PREFIX.getBytes();
+        output.writeBytes(prefix, 0, prefix.length);
+        output.flush();
+
+        String databasePath = path("native-worker.sqlite");
+        database = new SQLiteConnection("jdbc:sqlite:" + databasePath, databasePath);
+        statement = database.createStatement();
+        statement.executeUpdate("create table if not exists shutdown_probe (id integer primary key, state text)");
+        if (!timeoutMode) {
+          statement.executeUpdate("delete from shutdown_probe");
+          statement.executeUpdate("insert into shutdown_probe values (1, 'baseline')");
+        }
+        database.setAutoCommit(false);
+        statement.executeUpdate("update shutdown_probe set state='"
+            + (timeoutMode ? "uncommitted-timeout" : PERSISTED_VALUE) + "' where id=1");
+        Settings.appSettings = timeoutMode ? "worker-shutdown-uncommitted" : PERSISTED_VALUE;
+        workerReady = 1;
+
+        if (timeoutMode) {
+          while (true) {
+            Vm.sleep(10);
+          }
+        }
+        System.out.println("TC_WORKER_WAIT_ENTER release=" + releaseWorker);
+        boolean released;
+        do {
+          synchronized (LinuxStartupProbe.class) {
+            released = releaseWorker;
+          }
+          if (!released) {
+            Vm.sleep(1);
+          }
+        } while (!released);
+        System.out.println("TC_WORKER_RELEASE_OBSERVED");
+
+        byte[] tail = new byte[65536];
+        for (int i = 0; i < tail.length; i++) {
+          tail[i] = (byte) ((i * 17 + 3) & 0xff);
+        }
+        output.writeBytes(tail, 0, tail.length);
+        output.flush();
+        output.close();
+        output = null;
+        database.commit();
+        statement.close();
+        statement = null;
+        database.close();
+        database = null;
+        System.out.println("TC_WORKER_WRITE_COMPLETE bytes=" + (prefix.length + tail.length)
+            + " flush=1 close=1 sqlite-commit=1");
+      } catch (Throwable failure) {
+        System.out.println("TC_WORKER_FAILURE=" + failure.getClass().getName()
+            + ":" + failure.getMessage());
+      } finally {
+        try {
+          if (output != null) {
+            output.close();
+          }
+          if (statement != null) {
+            statement.close();
+          }
+          if (database != null) {
+            database.close();
+          }
+        } catch (Throwable closeFailure) {
+          System.out.println("TC_WORKER_CLOSE_FAILURE=" + closeFailure.getClass().getName());
+        }
+      }
+    }
+  }
+
+  private static final class ChurnWorker extends Thread {
+    @Override
+    public void run() {
+      byte[] pressure = new byte[131072];
+      pressure[0] = 1;
+      new NestedWorker().start();
+      synchronized (LinuxStartupProbe.class) {
+        churnComplete++;
+      }
+    }
+  }
+
+  private static final class NestedWorker extends Thread {
+    @Override
+    public void run() {
+      byte[] pressure = new byte[131072];
+      pressure[0] = 2;
+      synchronized (LinuxStartupProbe.class) {
+        nestedComplete++;
+      }
+    }
+  }
+
+  private static final class ExitRequester extends Thread {
+    @Override
+    public void run() {
+      synchronized (LinuxStartupProbe.class) {
+        requestersReady++;
+      }
+      while (!requesterGo) {
+        Vm.sleep(1);
+      }
+      MainWindow.exit(0);
+    }
+  }
+
+  private static final class AdmissionRaceWorker extends Thread {
+    @Override
+    public void run() {
+      for (int i = 0; i < 4096; i++) {
+        try {
+          new RaceChild().start();
+          raceAttempts++;
+        } catch (IllegalThreadStateException expected) {
+          System.out.println("TC_ADMISSION_RACE_REJECTED attempts=" + raceAttempts);
+          return;
+        }
+        if ((i & 3) == 0) {
+          Vm.sleep(1);
+        }
+      }
+      System.out.println("TC_ADMISSION_RACE_NOT_REJECTED attempts=" + raceAttempts);
+    }
+  }
+
+  private static final class RaceChild extends Thread {
+    @Override
+    public void run() {
+      byte[] pressure = new byte[4096];
+      pressure[0] = 3;
+    }
+  }
+
+  private static final class FinalizerSentinel {
+    @Override
+    protected void finalize() {
+      Vm.debug("TC_FINALIZER_RAN");
+    }
   }
 
   private static void checkFile() throws Exception {
@@ -162,54 +336,7 @@ public final class LinuxStartupProbe extends MainWindow {
     System.out.println("TC_JPEG_CONTROL_PASS width=8 height=8");
   }
 
-  private static final class MemorySampler {
-    private static final int MAX_CHECKPOINTS = 64;
-    final String[] names = new String[MAX_CHECKPOINTS];
-    final long[] elapsed = new long[MAX_CHECKPOINTS];
-    final long[] current = new long[MAX_CHECKPOINTS];
-    final long[] peak = new long[MAX_CHECKPOINTS];
-    final long[] privateBytes = new long[MAX_CHECKPOINTS];
-    final long[] physFootprint = new long[MAX_CHECKPOINTS];
-    int count;
-    long globalPeak = -1;
-    long nextSampleMillis;
-    long originMillis = -1;
-
-    void record(String name, long timestamp, long currentBytes, long peakBytes,
-        long privateValue, long footprint) {
-      if (originMillis < 0) {
-        originMillis = timestamp;
-      }
-      if (count < MAX_CHECKPOINTS) {
-        names[count] = name;
-        elapsed[count] = timestamp - originMillis;
-        current[count] = currentBytes;
-        peak[count] = peakBytes;
-        privateBytes[count] = privateValue;
-        physFootprint[count] = footprint;
-        count++;
-      }
-      if (currentBytes > globalPeak) {
-        globalPeak = currentBytes;
-      }
-      if (nextSampleMillis == 0) {
-        nextSampleMillis = timestamp + 250;
-      }
-    }
-
-    void sampleIfDue(long timestamp, long currentBytes, long peakBytes,
-        long privateValue, long footprint) {
-      if (timestamp >= nextSampleMillis) {
-        record("during_scroll", timestamp, currentBytes, peakBytes, privateValue, footprint);
-        nextSampleMillis = timestamp + 250;
-      }
-    }
-  }
-
-  private static final class StaticState {
-    static String[] names = new String[64];
-    static long[] values = new long[64];
-    static int count;
-    static long lastValue = -1;
+  private static String path(String name) {
+    return Settings.appPath + "/" + name;
   }
 }

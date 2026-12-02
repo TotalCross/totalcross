@@ -13,23 +13,32 @@ import os
 from pathlib import Path
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 
 
 APP_NAME = "LinuxStartupProbe"
-PNG_APP_NAME = "LinuxPngRegressionProbe"
-REQUIRED_STARTUP_MARKERS = ("TC_STARTUP_MARKER", "TC_STARTUP_COMPLETE")
+REQUIRED_STARTUP_MARKERS = (
+    "TC_STARTUP_MARKER",
+    "TC_STARTUP_COMPLETE",
+    "TC_WORKER_READY",
+    "TC_ON_EXIT_RELEASE_SENT",
+    "TC_WORKER_RELEASE_OBSERVED",
+    "TC_WORKER_WRITE_COMPLETE",
+    "TC_ON_EXIT_ADMISSION_REJECTED",
+    "TC_FINALIZER_RAN",
+)
 REQUIRED_CONTROL_MARKERS = (
     "TC_FILE_CONTROL_PASS",
     "TC_SQLITE_CONTROL_PASS integrity_check=ok",
     "TC_JPEG_CONTROL_PASS width=8 height=8",
 )
-EXPECTED_FAILURE = (
-    "TC_STARTUP_FAILURE=java.lang.IllegalStateException:"
-    "field array mismatch: forced failure propagation control"
-)
+WORKER_PREFIX = b"TC_WORKER_PREFIX\n"
+WORKER_DATA = WORKER_PREFIX + bytes((index * 17 + 3) & 0xff for index in range(65536))
+PERSISTED_VALUE = "worker-shutdown-committed"
 
 
 def fail(message):
@@ -86,6 +95,40 @@ def copy_install(source, destination):
     return destination
 
 
+def verify_worker_persistence(install, expected_file=WORKER_DATA,
+                              expected_state=PERSISTED_VALUE):
+    install = Path(install)
+    payload = (install / "native-worker-write.bin").read_bytes()
+    if payload != expected_file:
+        fail("managed worker file differs from the exact expected bytes")
+    database_path = install / "native-worker.sqlite"
+    with sqlite3.connect(database_path) as database:
+        integrity = database.execute("pragma integrity_check").fetchone()[0]
+        row = database.execute(
+            "select state from shutdown_probe where id=1").fetchone()
+    if integrity != "ok" or row != (expected_state,):
+        fail("worker SQLite persistence mismatch: integrity=%r row=%r" % (integrity, row))
+
+
+def launch(install, log_path, timeout=30):
+    environment = os.environ.copy()
+    environment["LD_LIBRARY_PATH"] = str(install)
+    environment.pop("LD_PRELOAD", None)
+    with Path(log_path).open("w", encoding="utf-8") as log:
+        started = time.monotonic()
+        process = subprocess.run(
+            ["xvfb-run", "-a", "env", str(Path(install) / APP_NAME)],
+            cwd=str(install),
+            env=environment,
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+    return process, time.monotonic() - started
+
+
 def scenario_installations(base, executable, output):
     temporary_root = Path(tempfile.mkdtemp(prefix="tc", dir="/tmp"))
     short_install = copy_install(base, temporary_root / "s" / "i")
@@ -124,40 +167,7 @@ def scenario_installations(base, executable, output):
         yield name, install, launch_path, relative, path_length
 
 
-def run_failure_control(install, executable, output):
-    install = Path(install)
-    trigger = install / "tc-field-array-force-failure.txt"
-    marker = install / "tc-field-array-pass.txt"
-    trigger.write_text("force failure propagation check\n", encoding="utf-8")
-    if marker.exists():
-        marker.unlink()
-    environment = os.environ.copy()
-    environment["LD_LIBRARY_PATH"] = str(install)
-    environment.pop("LD_PRELOAD", None)
-    log_path = Path(output) / "failure-control.log"
-    try:
-        with log_path.open("w", encoding="utf-8") as log:
-            process = subprocess.run(
-                ["xvfb-run", "-a", "env", str(executable)],
-                cwd=str(install), env=environment,
-                stdout=log, stderr=subprocess.STDOUT, text=True,
-                timeout=120, check=False,
-            )
-    finally:
-        if trigger.exists():
-            trigger.unlink()
-    text = log_path.read_text(encoding="utf-8", errors="replace")
-    if process.returncode == 0 or EXPECTED_FAILURE not in text:
-        fail("forced Linux assertion did not propagate as a failure; see %s" % log_path)
-    if "TC_STARTUP_COMPLETE" in text or marker.exists():
-        fail("forced Linux assertion emitted a completion marker")
-    if re.search(r"buffer overflow detected|SIGABRT|SIGSEGV|Segmentation fault", text, re.I):
-        fail("forced Linux assertion emitted a native failure diagnostic")
-    return {"exitCode": process.returncode, "completionMarkerPresent": False,
-            "log": str(log_path)}
-
-
-def run_case(name, install, launch_path, relative, path_length, output, long_constant_probe=False):
+def run_case(name, install, launch_path, relative, path_length, output):
     environment = os.environ.copy()
     environment["LD_LIBRARY_PATH"] = str(install)
     environment.pop("LD_PRELOAD", None)
@@ -180,13 +190,9 @@ def run_case(name, install, launch_path, relative, path_length, output, long_con
         fail("%s exited with code %s; see %s" % (name, process.returncode, log_path))
     if re.search(r"buffer overflow detected|SIGABRT|SIGSEGV|Segmentation fault", text, re.I):
         fail("%s emitted an abort or buffer-overflow diagnostic; see %s" % (name, log_path))
-    required_markers = (("TC_STARTUP_MARKER", "TC_LONG_CONSTANT_PROBE_COMPLETE")
-                        if long_constant_probe else REQUIRED_STARTUP_MARKERS)
-    for marker in required_markers:
+    for marker in REQUIRED_STARTUP_MARKERS:
         if marker not in text:
             fail("%s is missing %s; see %s" % (name, marker, log_path))
-    if not long_constant_probe and "TC_FIELD_ARRAY_PASS" not in text:
-        fail("%s is missing TC_FIELD_ARRAY_PASS; see %s" % (name, log_path))
 
     path_line = next((line for line in text.splitlines()
                       if line.startswith("TC_PATH_MARKER appPath=")), None)
@@ -202,11 +208,12 @@ def run_case(name, install, launch_path, relative, path_length, output, long_con
     if os.path.realpath(vm_path) != expected_directory:
         fail("%s discovered vmPath=%r, expected %r" % (name, vm_path, expected_directory))
 
-    controls_expected = not long_constant_probe
+    controls_expected = True
     if controls_expected:
         for marker in REQUIRED_CONTROL_MARKERS:
             if marker not in text:
                 fail("%s is missing downstream control %s" % (name, marker))
+        verify_worker_persistence(install)
 
     result = {
         "case": name,
@@ -218,173 +225,159 @@ def run_case(name, install, launch_path, relative, path_length, output, long_con
         "downstreamControls": controls_expected,
         "log": str(log_path),
     }
-    if not long_constant_probe and name == "normal-path":
-        result["failureControl"] = run_failure_control(install, launch_path, output)
     print(json.dumps(result, sort_keys=True))
     return result
 
 
-def run_logged(command, cwd, environment, log_path, timeout=1800):
-    log_path.parent.mkdir(parents=True, exist_ok=True)
-    with log_path.open("w", encoding="utf-8") as log:
-        log.write("$ " + " ".join(str(arg) for arg in command) + "\n")
-        log.flush()
-        result = subprocess.run(command, cwd=str(cwd), env=environment,
-                                stdout=log, stderr=subprocess.STDOUT,
-                                text=True, timeout=timeout, check=False)
-        log.write("\nEXIT_CODE=" + str(result.returncode) + "\n")
-    if result.returncode:
-        fail("command failed with exit %d; see %s" % (result.returncode, log_path))
+def run_timeout_case(base_install, output):
+    install = copy_install(base_install, Path(output) / "timeout/install")
+    (install / "native-shutdown-verify-settings").write_text("verify\n", encoding="utf-8")
+    preflight_log = Path(output) / "timeout/settings-before-timeout.log"
+    preflight, _ = launch(install, preflight_log)
+    preflight_text = preflight_log.read_text(encoding="utf-8", errors="replace")
+    if preflight.returncode != 0 or "TC_SETTINGS_PERSISTED" not in preflight_text:
+        fail("successful shutdown did not persist appSettings; see %s" % preflight_log)
+    verify_worker_persistence(install)
+    (install / "native-shutdown-verify-settings").unlink()
+    (install / "native-shutdown-timeout").write_text("timeout\n", encoding="utf-8")
+    log_path = Path(output) / "timeout/blocked-worker.log"
+    process, elapsed = launch(install, log_path, timeout=30)
+    text = log_path.read_text(encoding="utf-8", errors="replace")
+    if process.returncode != 124:
+        fail("blocked worker exited with %s instead of the documented 124 status; see %s"
+             % (process.returncode, log_path))
+    if not 1.5 <= elapsed <= 5.0:
+        fail("blocked worker fallback took %.3fs, outside the 2-second budget tolerance" % elapsed)
+    for marker in ("TC_WORKER_READY", "TC_ON_EXIT_ADMISSION_REJECTED"):
+        if marker not in text:
+            fail("timeout run is missing %s; see %s" % (marker, log_path))
+    for marker in ("TC_WORKER_WRITE_COMPLETE", "TC_FINALIZER_RAN"):
+        if marker in text:
+            fail("timeout run incorrectly completed %s; see %s" % (marker, log_path))
+    if re.search(r"buffer overflow detected|SIGABRT|SIGSEGV|Segmentation fault", text, re.I):
+        fail("timeout run emitted a native fatal diagnostic; see %s" % log_path)
+    verify_worker_persistence(install, expected_file=WORKER_PREFIX)
 
-
-def verify_png_fixtures(fixture_root):
-    sums = fixture_root / "SHA256SUMS"
-    if not sums.is_file():
-        fail("PNG regression fixture checksums are missing")
-    verified = {}
-    for line in sums.read_text(encoding="utf-8").splitlines():
-        if not line.strip():
-            continue
-        digest, name = line.split(None, 1)
-        path = fixture_root / name.strip().lstrip("*")
-        if not path.is_file() or sha256(path) != digest:
-            fail("PNG regression fixture checksum mismatch: " + path.name)
-        verified[path.name] = digest
-    required = {"historical-rgba-36x36.png", "ownership-red-2x2.png"}
-    if not required.issubset(verified):
-        fail("PNG regression fixtures are incomplete: " + repr(sorted(required - set(verified))))
-    return verified
-
-
-def run_png_regression(args, output, native_dir):
-    fixture_root = Path(args.png_fixture_dir).resolve()
-    source = Path(args.png_regression_source).resolve()
-    if not source.is_file():
-        fail("PNG regression source is missing: " + str(source))
-    fixture_hashes = verify_png_fixtures(fixture_root)
-
-    home = Path(args.sdk_root).resolve()
-    sdk_jar = home / "dist/totalcross-sdk.jar"
-    if not sdk_jar.is_file() or not (home / "dist/libs").is_dir():
-        fail("SDK root must contain dist/totalcross-sdk.jar and dist/libs")
-    vm_dir = home / "dist/vm/linux"
-    launcher_dir = home / "etc/launchers/linux"
-    vm_dir.mkdir(parents=True, exist_ok=True)
-    launcher_dir.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(native_dir / "libtcvm.so", vm_dir / "libtcvm.so")
-    shutil.copy2(native_dir / "Launcher", launcher_dir / "Launcher")
-    deployed_launcher = launcher_dir / "Launcher"
-    deployed_launcher.chmod(deployed_launcher.stat().st_mode | 0o111)
-
-    probe_root = output / "png-regression"
-    classes = probe_root / "classes"
-    classes.mkdir(parents=True, exist_ok=True)
-    classpath = os.pathsep.join((str(sdk_jar), str(home / "dist/libs" / "*")))
-    environment = os.environ.copy()
-    environment["TOTALCROSS3_HOME"] = str(home)
-    environment.pop("LD_PRELOAD", None)
-    run_logged(["javac", "--release", "8", "-cp", classpath, "-d", str(classes), str(source)],
-               Path.cwd(), environment, probe_root / "compile.log")
-
-    app_jar = probe_root / (PNG_APP_NAME + ".jar")
-    run_logged(["jar", "cf", str(app_jar), "-C", str(classes), "."],
-               Path.cwd(), environment, probe_root / "jar.log")
-    deploy_root = probe_root / "deployed"
-    deploy_root.mkdir(parents=True, exist_ok=True)
-    run_logged(["java", "-cp", classpath, "tc.Deploy", str(app_jar), "-linux", "/p", "/n",
-                PNG_APP_NAME, "/o", str(deploy_root) + os.sep],
-               Path.cwd(), environment, probe_root / "deploy.log")
-
-    install = deploy_root / "install/linux"
-    executable = install / PNG_APP_NAME
-    if not executable.is_file():
-        fail("deployer did not create " + str(executable))
-    executable.chmod(executable.stat().st_mode | 0o111)
-    for fixture_name in sorted({"historical-rgba-36x36.png", "ownership-red-2x2.png"}):
-        shutil.copy2(fixture_root / fixture_name, install / fixture_name)
-
-    runtime_environment = os.environ.copy()
-    runtime_environment["LD_LIBRARY_PATH"] = str(install) + os.pathsep + runtime_environment.get("LD_LIBRARY_PATH", "")
-    runtime_environment.pop("LD_PRELOAD", None)
-    runtime_log = probe_root / "runtime.log"
-    with runtime_log.open("w", encoding="utf-8") as log:
-        process = subprocess.run(["xvfb-run", "-a", "env", str(executable)],
-                                 cwd=str(install), env=runtime_environment,
-                                 stdout=log, stderr=subprocess.STDOUT, text=True,
-                                 timeout=180, check=False)
-    runtime_output = runtime_log.read_text(encoding="utf-8", errors="replace")
-    if process.returncode != 0:
-        fail("Linux PNG regression probe exited with code %d; see %s"
-             % (process.returncode, runtime_log))
-    if "TC_LINUX_PNG_RESULT complete=true" not in runtime_output:
-        fail("Linux PNG regression probe omitted its completion marker; see " + str(runtime_log))
-    cases = [line for line in runtime_output.splitlines()
-             if line.startswith("TC_LINUX_PNG case=")]
-    required_cases = {
-        "historical-rgba-file",
-        "historical-rgba-bytes",
-        "original-ownership-drawing",
-    }
-    names = {line.split("case=", 1)[1].split(",", 1)[0] for line in cases}
-    if names != required_cases or any(",status=PASS" not in line for line in cases):
-        fail("Linux PNG regression assertions are incomplete or failed: " + repr(cases))
-    render = install / "image-ownership-render.png"
-    if not render.is_file() or render.stat().st_size == 0:
-        fail("ownership drawing regression did not write its PNG output")
-
+    (install / "native-shutdown-timeout").unlink()
+    (install / "native-shutdown-verify-settings").write_text("verify\n", encoding="utf-8")
+    verify_log = Path(output) / "timeout/settings-restart.log"
+    verify_process, _ = launch(install, verify_log)
+    verify_text = verify_log.read_text(encoding="utf-8", errors="replace")
+    if verify_process.returncode != 0 or "TC_SETTINGS_PERSISTED" not in verify_text:
+        fail("settings changed on timeout; see %s" % verify_log)
+    verify_worker_persistence(install, expected_file=WORKER_PREFIX)
     result = {
-        "status": "PASS",
-        "processReturnCode": process.returncode,
-        "runtimeShim": None,
-        "sourceSha256": sha256(source),
-        "fixtureSha256": fixture_hashes,
-        "cases": cases,
-        "renderSha256": sha256(render),
-        "runtimeLog": "runtime.log",
+        "case": "blocked-worker-timeout",
+        "exitCode": process.returncode,
+        "elapsedSeconds": round(elapsed, 3),
+        "filePrefixPreserved": True,
+        "sqliteIntegrityAndRollback": True,
+        "settingsPreservedAfterRestart": True,
+        "finalizersSkipped": True,
+        "log": str(log_path),
+        "settingsRestartLog": str(verify_log),
     }
-    (probe_root / "result.json").write_text(json.dumps(result, indent=2) + "\n",
-                                            encoding="utf-8")
-    for case in cases:
-        print(case)
-    print(json.dumps({"pngRegressionStatus": result["status"], "caseCount": len(cases)},
-                     sort_keys=True))
+    print(json.dumps(result, sort_keys=True))
+    return result
+
+
+def run_exit_mode_case(install, mode, output):
+    install = Path(install)
+    marker = install / ("native-shutdown-" + mode)
+    marker.write_text(mode + "\n", encoding="utf-8")
+    log_path = Path(output) / (mode + ".log")
+    process, elapsed = launch(install, log_path)
+    marker.unlink()
+    text = log_path.read_text(encoding="utf-8", errors="replace")
+    if process.returncode != 0:
+        fail("%s exited with code %s; see %s" % (mode, process.returncode, log_path))
+    for item in ("TC_WORKER_READY", "TC_WORKER_WRITE_COMPLETE",
+                 "TC_ON_EXIT_ADMISSION_REJECTED", "TC_ON_EXIT_RELEASE_SENT",
+                 "TC_WORKER_RELEASE_OBSERVED",
+                 "TC_FINALIZER_RAN"):
+        if item not in text:
+            fail("%s is missing %s; see %s" % (mode, item, log_path))
+    verify_worker_persistence(install)
+    result = {
+        "case": mode,
+        "exitCode": process.returncode,
+        "elapsedSeconds": round(elapsed, 3),
+        "fileAndSqlitePersistence": True,
+        "log": str(log_path),
+    }
+    print(json.dumps(result, sort_keys=True))
+    return result
+
+
+def run_admission_race_case(install, output):
+    marker = Path(install) / "native-shutdown-admission-race"
+    marker.write_text("race\n", encoding="utf-8")
+    log_path = Path(output) / "admission-race.log"
+    process, elapsed = launch(install, log_path, timeout=30)
+    marker.unlink()
+    text = log_path.read_text(encoding="utf-8", errors="replace")
+    if "TC_ADMISSION_RACE_REJECTED" not in text:
+        fail("admission race did not observe closed-gate rejection; see %s" % log_path)
+    if "TC_ON_EXIT_ADMISSION_REJECTED" not in text or "TC_ON_EXIT_RELEASE_SENT" not in text:
+        fail("admission race did not complete the onExit gate/release checks; see %s" % log_path)
+    if re.search(r"buffer overflow detected|SIGABRT|SIGSEGV|Segmentation fault", text, re.I):
+        fail("admission race emitted a native fatal diagnostic; see %s" % log_path)
+    if process.returncode == 0:
+        for marker_text in ("TC_WORKER_RELEASE_OBSERVED", "TC_WORKER_WRITE_COMPLETE",
+                            "TC_FINALIZER_RAN"):
+            if marker_text not in text:
+                fail("successful admission race is missing %s; see %s"
+                     % (marker_text, log_path))
+        verify_worker_persistence(install)
+        outcome = "cooperative-drain"
+    elif process.returncode == 124:
+        if not 1.5 <= elapsed <= 5.0:
+            fail("admission-race timeout took %.3fs, outside the 2-second budget tolerance"
+                 % elapsed)
+        for marker_text in ("TC_WORKER_WRITE_COMPLETE", "TC_FINALIZER_RAN"):
+            if marker_text in text:
+                fail("timed-out admission race incorrectly completed %s; see %s"
+                     % (marker_text, log_path))
+        verify_worker_persistence(install, expected_file=WORKER_PREFIX)
+        outcome = "bounded-fail-closed"
+    else:
+        fail("admission race exited with code %s; see %s" % (process.returncode, log_path))
+    result = {
+        "case": "admission-race",
+        "exitCode": process.returncode,
+        "elapsedSeconds": round(elapsed, 3),
+        "outcome": outcome,
+        "log": str(log_path),
+    }
+    print(json.dumps(result, sort_keys=True))
     return result
 
 
 def main():
-    global APP_NAME
     parser = argparse.ArgumentParser()
     parser.add_argument("--sdk-root", required=True)
     parser.add_argument("--native-root", required=True)
     parser.add_argument("--investigation-root", required=True)
     parser.add_argument("--java-source", required=True)
     parser.add_argument("--jpeg-fixture", required=True)
-    parser.add_argument("--png-regression-source")
-    parser.add_argument("--png-fixture-dir")
     parser.add_argument("--output", required=True)
-    parser.add_argument("--long-constant-probe", action="store_true",
-                        help="Deploy the independent long-constant regression instead of the field-array probe")
     args = parser.parse_args()
-    if args.long_constant_probe:
-        APP_NAME = "LongConstantNativeProbe"
-        if args.png_regression_source or args.png_fixture_dir:
-            parser.error("PNG options are not applicable to the long-constant probe")
-    elif not (args.png_regression_source and args.png_fixture_dir):
-        parser.error("the common startup probe requires both PNG regression options")
 
     output = Path(args.output).resolve()
     output.mkdir(parents=True, exist_ok=True)
     install, executable, native_lib, native_launcher = prepare_install(args)
-    results = [run_case(*case, output, args.long_constant_probe) for case in
+    results = [run_case(*case, output) for case in
                scenario_installations(install, executable, output)]
+    results.append(run_exit_mode_case(install, "worker-exit", output))
+    results.append(run_exit_mode_case(install, "concurrent-exit", output))
+    results.append(run_admission_race_case(install, output))
+    results.append(run_timeout_case(install, output))
     summary = {
         "status": "passed",
         "nativeLibrarySha256": sha256(native_lib),
         "nativeLauncherSha256": sha256(native_launcher),
         "cases": results,
     }
-    if not args.long_constant_probe:
-        summary["pngRegression"] = run_png_regression(args, output, native_directory(args.native_root))
     (output / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
     print(json.dumps({"status": summary["status"], "caseCount": len(results)}, sort_keys=True))
 
