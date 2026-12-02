@@ -199,6 +199,7 @@ jobs:
           install="${deploy_root}/install/linux"
           executable="${install}/ImageScrollRealWorkloadBenchmarkApp"
           test -x "${executable}" || return 1
+          mkdir -p "${install}/device" || return 1
           cp "${native}/libtcvm.so" "${install}/libtcvm.so" || return 1
           cp "${native}/Launcher" "${install}/Launcher" || return 1
           chmod +x "${install}/Launcher" || return 1
@@ -208,14 +209,15 @@ jobs:
             return 1
           fi
 
-          set +e
-          (
+          if (
             cd "${install}" && timeout 900s env LD_LIBRARY_PATH="${install}" \
               xvfb-run -a "${executable}" --mode=self-test --corpus="${corpus}" \
                 --output="${result_root}"
-          ) > "${evidence_dir}/${label}-runtime.log" 2>&1
-          status=$?
-          set -e
+          ) > "${evidence_dir}/${label}-runtime.log" 2>&1; then
+            status=0
+          else
+            status=$?
+          fi
           if [ "${status}" -ne 0 ]; then
             tail -100 "${evidence_dir}/${label}-runtime.log" >&2
             printf '%s runtime exit=%s\n' "${label}" "${status}" >&2
