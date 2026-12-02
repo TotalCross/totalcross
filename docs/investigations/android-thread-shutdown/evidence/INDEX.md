@@ -172,3 +172,7 @@ instructions here.
 - Full structured cases, artifact hashes, exact paths, and limitations:
   `posix-homologation-results.json`. Windows runtime, pthread create/join
   fault injection, and embedded-host unload/repeated-start remain NOT_RUN.
+- Closeout restored `MANAGE_EXTERNAL_STORAGE` to `default`; READ/WRITE storage
+  permissions remained denied; the external probe file was absent; adbd was
+  unrooted; `emulator-5554` was stopped. PR #583 remained open/draft, and both
+  target branch refs were checked after push.

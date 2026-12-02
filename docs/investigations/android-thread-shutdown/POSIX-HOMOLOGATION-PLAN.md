@@ -45,8 +45,8 @@ publish a release, or mark the PR ready for review.
 - [x] Background/foreground passed in a disposable integration of exact PR
   #571/#573 heads; no overlay was added to PR #583.
 - [x] Final report recommends `APPROVE_WITH_LIMITATIONS`; records, production
-  tests, and workflow trigger are committed/pushed. Remote verification and
-  emulator closeout are the final actions.
+  tests, and workflow trigger are committed/pushed. Both remote refs were
+  verified; PR #583 remains open/draft; the emulator was restored and stopped.
 
 ## Current Architecture and Scope
 

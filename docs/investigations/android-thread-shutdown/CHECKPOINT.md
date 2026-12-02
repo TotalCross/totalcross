@@ -17,6 +17,10 @@ SPDX-License-Identifier: LGPL-2.1-only
   `9ddcd0275dad076260e3a60169ab1da870351252`.
 - Worktree: `/Users/flsobral/.codex/worktrees/android-thread-shutdown`;
   branch: `investigation/android-thread-shutdown`.
+- Final closeout: both remote branches matched the pushed commits; PR #583 is
+  open/draft. The API 30 emulator was unrooted and stopped, the all-files
+  app-op restored to default, storage permissions left denied, and external
+  probe file absent.
 
 ## Active Paths
 
@@ -28,9 +32,9 @@ SPDX-License-Identifier: LGPL-2.1-only
 
 ## Next Concrete Action
 
-Finish final documentation checks, commit/push the investigation record, stop
-the named Android emulator, and verify both target remote heads plus PR #583's
-open/draft state. No merge or issue update is authorized.
+No further homologation work remains. Hand off the recommendation and stated
+policy limits for maintainer review. PR #583 remains open/draft; no merge or
+issue update was performed.
 
 ## Validation Completed
 
