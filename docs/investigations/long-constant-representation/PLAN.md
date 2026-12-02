@@ -41,10 +41,11 @@ recommendation; no PR or merge will be created.
   differential; the long opcodes changed as predicted and double controls stayed
   on the double opcode.
 - [x] (2026-12-02) M4 implemented that narrowly scoped candidate correction.
-- [ ] M5 permanent converter/TCZ regression and SDK tests pass locally; run the
-  canonical hosted build and record its platform results. Native execution of the
-  custom app remains unverified unless a suitable existing CI path is available.
-- [ ] M6 complete final reconciliation, commits, push, and remote verification.
+- [x] (2026-12-02) M5 permanent converter/TCZ regression and SDK tests passed;
+  canonical hosted builds passed on macOS ARM64, Linux x86_64, and Windows
+  Win32/I386. Custom app runtime remains unverified.
+- [x] (2026-12-02) M6 compared #465, finalized the outcome and platform record,
+  and prepared final documentation closeout and remote verification.
 
 ## Current Architecture and Scope
 
@@ -74,13 +75,12 @@ local `master` and is not the investigation worktree.
    returns, arithmetic, boundaries, and double controls. Current and v7.2.2
    converter output fail on the same long immediates. A one-branch experiment
    isolates the cause and the correction.
-2. **M5 active.** Permanent SDK tests assert long-vs-double operand kinds,
+2. **M5 complete.** Permanent SDK tests assert long-vs-double operand kinds,
    generated opcodes across relevant contexts, and TCZ class/constant-pool
-   round-trip bytes. Focused and complete SDK tests have passed; hosted platform
-   builds remain. End-to-end native execution must be reported separately.
-3. **M6 pending.** Complete hosted CI review, compare with issue #465, finalize
-   the report, and verify the remote investigation branch. Do not create a PR or
-   merge.
+   round-trip bytes. Focused and complete SDK tests and required hosted platform
+   builds passed. End-to-end native execution remains unverified.
+3. **M6 closeout.** Finalize the report and verify the pushed investigation
+   branch. Do not create a PR or merge.
 
 ## Surprises & Discoveries
 
@@ -143,8 +143,9 @@ these operations and does not require intermediate approval.
 - Existing `merge.yml` dispatch can run the canonical build without a PR, but
   it requests the full matrix; the narrower native-startup workflow is PR-only
   and does not run this fixture.
-- The relationship to issue #465 must be checked before finalization, without
-  importing its unapproved work.
+- Issue #465 explicitly treats the earlier long-array constant corruption as
+  separate; its reported field/object-layout symptoms do not overlap the
+  confirmed operand-kind failure.
 
 ## Idempotence and Recovery
 
@@ -157,8 +158,12 @@ fails, fetch and inspect the remote tip before retrying.
 
 ## Outcomes & Retrospective
 
-Pending M1. Detailed findings and compact artifact references belong in the
-named supporting files.
+Outcome: `ROOT_CAUSE_CONFIRMED`. The converter-level defect reproduces on the
+shared baseline and v7.2.2; the controlled candidate corrects the emitted long
+opcode and regression coverage passes. Native runtime validation was not run,
+so the fix is not classified as `FIX_VALIDATED`. See `FINAL-REPORT.md` for the
+release recommendation and limits. Detailed evidence remains in the supporting
+files and evidence index.
 
 ## Revision Note
 

@@ -65,15 +65,23 @@ kind classification as the earliest incorrect representation.
 The candidate change is in
 `TotalCrossSDK/src/main/java/tc/tools/converter/oper/OperandConstant.java`.
 Permanent SDK coverage is in `LongConstantRepresentationConverterTest` and its
-fixture. Focused and complete SDK tests passed. Hosted native builds and
-end-to-end native execution remain pending and are tracked separately in the
-test matrix.
+fixture. Focused and complete SDK tests passed. Hosted macOS ARM64, Linux
+x86_64, and Windows Win32/I386 builds passed; end-to-end native execution
+remains unverified and is tracked separately in the test matrix.
 
 ## Hypotheses and open questions
 
 - Native runtime output for the candidate has not been observed. The existing
   VM opcode implementation and converted instruction stream predict the exact
   correction, but hosted build success alone will not establish runtime output.
-- Issue #465 overlap has not yet been reviewed. This correction touches operand
-  type classification, not field resolution; record the final comparison before
-  closeout.
+
+## Relationship to issue #465
+
+Issue #465 describes missing instance-field resolution and invalid array object
+state, and explicitly distinguishes the earlier `long[]` constant corruption
+from that problem. Issue #464 is reproduced by a long immediate selecting a
+double-load opcode; this correction changes only converter operand-kind
+classification. It does not change field layout, field lookup, object
+references, array headers, or VM array storage. The issues share the benchmark
+and long-array context, but the confirmed failure mechanisms are separate. No
+code or unapproved correction from the #465 investigation was used.

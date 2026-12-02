@@ -112,12 +112,30 @@ their provenance; do not duplicate their contents in this file.
   rerun after that test-only edit.
 - Copyright headers: `python3 scripts/validate-copyright-headers.sh --files ...`
   — PASS, 12 files, 0 changes.
-- Hosted native build: NOT_RUN yet. Custom deployed app runtime: NOT_RUN; no
-  existing non-PR canonical workflow executes this fixture.
+- Hosted native app runtime: NOT_RUN; no existing non-PR canonical workflow
+  executes this fixture.
 
 ## Hosted CI and closeout
 
-Pending push and canonical `merge.yml` workflow dispatch. Record run URL, run
-revision, macOS ARM64/Linux x86_64/Windows Win32 results, and whether any
-additional jobs ran. Do not interpret a native build as custom-app runtime
-validation.
+- Candidate commit `3173939f9560cadbabe8192d38417575eed69986` was pushed to
+  `origin/investigation/long-constant-representation`; `git ls-remote` matched
+  the local head.
+- The canonical `merge.yml` was manually dispatched on the investigation ref
+  with `gh workflow run merge.yml --repo TotalCross/totalcross --ref
+  investigation/long-constant-representation`. Run
+  [46840244680](https://github.com/TotalCross/totalcross/actions/runs/46840244680)
+  completed successfully with head `3173939f9560cadbabe8192d38417575eed69986`.
+  Required jobs passed: macOS ARM64, Linux x86_64, and Windows Win32/I386.
+  Additional Android, iOS build, Linux ARM64, Linux ARM32, and Windows legacy
+  jobs passed; Linux ARM32 cross was skipped by the workflow. The full reusable
+  build matrix ran because `merge.yml` has no narrowed workflow-dispatch input.
+  No PR was created. These jobs did not execute the repro app.
+- Issue #465 was read in full. It describes separate field-resolution and
+  object/array-state failures, and its body explicitly distinguishes #464's
+  long constant corruption. No #465 change was imported.
+- The hosted jobs compile platform artifacts; they do not run the custom
+  long-constant app. Do not interpret native build success as runtime evidence.
+- Final documentation checks: `git diff --check` — PASS;
+  `python3 scripts/validate-copyright-headers.sh --files <six investigation
+  markdown files>` — PASS, 6 files, 0 changed. No tests were rerun for these
+  documentation-only edits.

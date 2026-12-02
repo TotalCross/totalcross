@@ -5,32 +5,34 @@ SPDX-License-Identifier: LGPL-2.1-only
 -->
 # Active checkpoint
 
-- **Active milestone:** M5 — regression validation and hosted CI.
+- **Active milestone:** M6 — final reconciliation and remote verification.
 - **Starting revision:** `6beef491f28c63aa364d3661dd5c37ccff01fb0d`.
 - **Starting tree:** `9ddcd0275dad076260e3a60169ab1da870351252`.
 - **Branch/worktree:** `investigation/long-constant-representation` at
   `/Users/flsobral/.codex/worktrees/investigation-long-constant-representation`.
-- **Last commit:** none; M1–M5 evidence and candidate are prepared but not yet
-  committed.
+- **Last commit:** `3173939f9560cadbabe8192d38417575eed69986` (candidate source,
+  regression test, standalone fixture, and investigation evidence).
 - **Active paths:** `TotalCrossSDK/src/main/java/tc/tools/converter/oper/OperandConstant.java`,
   converter test fixture and test, standalone repro fixtures, and this
   investigation directory.
-- **Next concrete action:** Commit the checkpointed evidence and correction,
-  push the dedicated branch, then dispatch the canonical `merge.yml` build on
-  that ref and record its required-platform results.
+- **Next concrete action:** Commit and push the report closeout, then verify
+  that the remote investigation ref matches local `HEAD`.
 - **Validation completed:** Current master and v7.2.2 converter reproductions;
   full JavaSE reference; `javap -c -v`; controlled instruction differential;
   focused converter/TCZ regression; full SDK `test`; SDK `dist -x test`; focused
   copyright validation.
-- **Deferred validation:** Hosted native builds and end-to-end native app
-  execution. No local native desktop build was run. Android emulator is reserved
-  by the other investigation.
+- **Hosted validation:** Run 46840244680 completed successfully. Required
+  macOS ARM64, Linux x86_64, and Windows Win32/I386 jobs passed; all additional
+  jobs passed except the workflow-skipped Linux ARM32 cross job. See the
+  evidence index for exact results.
+- **Deferred validation:** End-to-end native app execution. No local native
+  desktop build was run. Android emulator is reserved by the other
+  investigation.
 - **Active decisions:** Use the pinned `origin/master` base; keep changes in the
   isolated worktree; preserve the long-specific immediate type; do not change
   native VM or TCZ ABI.
-- **Blockers:** No existing non-PR canonical workflow runs this custom native
-  app. `merge.yml` can build the native platform matrix on a manual dispatch but
-  does not execute the long-constant fixture.
+- **Limitations:** No existing canonical workflow executes this custom native
+  app. Hosted build success does not establish runtime output.
 - **Deliberately untouched:** Main checkout, other worktrees, shared caches,
   remote issues, workflows, release branches.
 - **Resume command:** `cd /Users/flsobral/.codex/worktrees/investigation-long-constant-representation`
