@@ -18,6 +18,9 @@ void executeThreadRun(Context context, TCObject thread)
 {
    TCClass c = OBJ_CLASS(thread);
    Method run = getMethod(c, true, "run", 0);
+#if TC_POSIX_WORKER_LIFECYCLE
+   UNUSED(context);
+#endif
    if (run != null)
    {
       Context cc;
@@ -25,17 +28,27 @@ void executeThreadRun(Context context, TCObject thread)
       h = ThreadHandleFromObject(thread);
       cc = newContext(h, thread, true);
       if (cc == null)
+      {
+#if TC_POSIX_WORKER_LIFECYCLE
+         // The creating context may already have returned; never throw into it.
+         debug("Can't create thread context");
+#else
          throwException(context, OutOfMemoryError, "Can't create thread context");
+#endif
+      }
       else
-      {              
+      {
          Sleep(1);
-         setObjectLock(thread, UNLOCKED); // now is safe to unlock, because the context will mark the threadObj
+#if !TC_POSIX_WORKER_LIFECYCLE
+         setObjectLock(thread, UNLOCKED);
+#endif
          executeMethod(cc, run, thread);
          deleteContext(cc, false);
       }
+#if !TC_POSIX_WORKER_LIFECYCLE
       Thread_alive(thread) = false;
       threadDestroy(h, true);
-      // this line is never reached
+#endif
    }
 }
 
@@ -52,39 +65,52 @@ ThreadHandle threadGetCurrent()
 void threadCreateJava(Context currentContext, TCObject this_)
 {
    TCObject a;
-   setObjectLock(this_,LOCKED); // prevent the java.lang.Thread object from being collected, because another thread may collect it before the thread is started
+#if TC_POSIX_WORKER_LIFECYCLE
+   if (!reserveWorkerStart())
+   {
+      throwExceptionNamed(currentContext, "java.lang.IllegalThreadStateException", "VM is shutting down");
+      return;
+   }
+#endif
+   setObjectLock(this_,LOCKED);
    a = Thread_taskID(this_) = createByteArray(currentContext, sizeof(TThreadArgs));
    if (a != null)
    {
-      ThreadHandle h;
-#if defined(ANDROID)
-      // Publish the worker before starting it so shutdown cannot miss a newly
-      // created thread while it is already using VM contexts.
-      __atomic_add_fetch(&threadCount, 1, __ATOMIC_SEQ_CST);
-#endif
-      h = threadCreateNative(currentContext, privateThreadFunc, this_);
-      setObjectLock(a, UNLOCKED);
-#if defined(ANDROID)
+      ThreadHandle h = threadCreateNative(currentContext, privateThreadFunc, this_);
+#if TC_POSIX_WORKER_LIFECYCLE
       if (h == null)
-         __atomic_sub_fetch(&threadCount, 1, __ATOMIC_SEQ_CST);
+      {
+         Thread_alive(this_) = false;
+         Thread_taskID(this_) = null;
+         setObjectLock(this_, UNLOCKED);
+      }
+      setObjectLock(a, UNLOCKED);
 #else
-      if (h != null) // exception already thrown
+      setObjectLock(a, UNLOCKED);
+      if (h != null)
          threadCount++;
 #endif
    }
+#if TC_POSIX_WORKER_LIFECYCLE
+   else
+   {
+      Thread_alive(this_) = false;
+      setObjectLock(this_, UNLOCKED);
+   }
+   finishWorkerStart();
+#endif
 }
 
+#if !TC_POSIX_WORKER_LIFECYCLE
 void threadDestroy(ThreadHandle h, bool threadDestroyingItself)
 {
-#if !defined(ANDROID)
    threadCount--;
-#endif
    privateThreadDestroy(h,threadDestroyingItself);
 }
 
 void threadDestroyAll()
-{     
-   Context c;              
+{
+   Context c;
    int32 i;
    for (i = 0; i < MAX_CONTEXTS; i++)
       if ((c=contexts[i]) != null && c->thread != null)
@@ -93,6 +119,7 @@ void threadDestroyAll()
          c->thread = null;
       }
 }
+#endif
 
 void freeMutex(int32 hash, VoidP pmutex)
 {
