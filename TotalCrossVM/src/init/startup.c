@@ -13,6 +13,9 @@
 #include "tcz.h"
 #include "nativeProcAddressesTC.h"
 #include "../util/standard_stream.h"
+#if TC_POSIX_WORKER_LIFECYCLE
+ #include <unistd.h>
+#endif
 #if TC_WINDOWING_SDL
  #include "tcsdl.h"
 #endif
@@ -45,6 +48,10 @@ static Context initAll(CharP* args)
 {
    Context c = null;
    bool ok = true; // structured this way to make debugging easier
+#if TC_POSIX_WORKER_LIFECYCLE
+   if (!threadOpenAdmission())
+      return null;
+#endif
 #if defined WIN32 && !defined WINCE
    char appPathTemp[MAX_PATHNAME];
    CharP auxP;
@@ -79,7 +86,9 @@ static Context initAll(CharP* args)
 
 static void destroyAll() // must be in inverse order of initAll calls
 {
-   threadDestroyAll(); // first all threads must be destroyed - NOTE: when debugging on win32, this may hang the Visual C++ ide.
+#if !TC_POSIX_WORKER_LIFECYCLE
+   threadDestroyAll(); // retain the existing Windows teardown
+#endif
    destroyingApplication = true; // now is safe to destroy all objects
    runFinalizers();
    destroyContexts();
@@ -100,7 +109,21 @@ static void destroyAll() // must be in inverse order of initAll calls
 }
 
 int32 exitProgram(int32 exitcode)
-{            
+{
+#if TC_POSIX_WORKER_LIFECYCLE
+   // Drain before even event/settings teardown. A timeout or failed join is
+   // not permission to finalize shared resources or return to a launcher
+   // that may unload this library while native workers still execute.
+   if (!threadDrainWorkers())
+   {
+#ifdef ANDROID
+      privateExit(exitcode); // existing Android process-exit policy
+      _exit(3); // fail closed if the Java exit path unexpectedly returns
+#else
+      _exit(exitcode == 0 ? 124 : exitcode);
+#endif
+   }
+#endif
    if (exitcode != 0)
       debug("Exiting: %d", exitcode);
    exitCode = exitcode;
@@ -311,7 +334,11 @@ TC_API int32 startProgram(Context currentContext)
       executeMethod(currentContext, mainMtd, mainClass, -1);
       // 7. call the main event loop
       if (isMainWindow) mainEventLoop(currentContext); // in the near future, MainClass apps will also receive events.
-      // 8. call appEnding
+      // 8. call appEnding. Existing workers may stop cooperatively in onExit;
+      // no new POSIX workers are admitted once the event loop is finished.
+#if TC_POSIX_WORKER_LIFECYCLE
+      threadBeginShutdown();
+#endif
       executeMethod(currentContext, getMethod(OBJ_CLASS(mainClass), true, "appEnding", 0), mainClass);
    }
 
