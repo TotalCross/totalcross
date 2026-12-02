@@ -87,7 +87,7 @@ def verify_runtime_output(name, executable, install, environment, log_path):
         fail("%s exited with code %s; see %s" % (name, process.returncode, log_path))
     if re.search(r"buffer overflow detected|SIGABRT|SIGSEGV|Segmentation fault", output, re.I):
         fail("%s emitted an abort or buffer-overflow diagnostic; see %s" % (name, log_path))
-    for marker in ("TC_STARTUP_MARKER", "TC_STARTUP_COMPLETE"):
+    for marker in ("TC_STARTUP_MARKER", "TC_FIELD_ARRAY_PASS", "TC_STARTUP_COMPLETE"):
         if marker not in output:
             fail("%s is missing %s; see %s" % (name, marker, log_path))
     line = next((item for item in output.splitlines()

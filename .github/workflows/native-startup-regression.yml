@@ -4,6 +4,7 @@
 
 name: Native startup regression
 on:
+  workflow_call:
   pull_request:
     branches: [master]
     paths:
@@ -20,6 +21,55 @@ jobs:
     with:
       native-startup-validation: true
     secrets: inherit
+
+  windows-native-runtime:
+    name: Windows Win32 deployed field-array probe
+    needs: canonical-native-build
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+    - name: Checkout source
+      uses: actions/checkout@v6
+
+    - name: Set up JDK 17
+      uses: actions/setup-java@v5
+      with:
+        distribution: temurin
+        java-version: 17
+
+    - name: Download Windows artifact
+      uses: actions/download-artifact@v7
+      with:
+        name: windows
+        path: validation/artifacts/windows
+
+    - name: Download canonical SDK artifact
+      uses: actions/download-artifact@v7
+      with:
+        name: sdk-build
+        path: validation/artifacts/sdk-build
+
+    - name: Extract SDK artifact
+      shell: bash
+      run: tar -xzf validation/artifacts/sdk-build/sdk-build.tar.gz -C validation/artifacts/sdk-build
+
+    - name: Run deployed Windows Win32 field-array probe
+      shell: bash
+      run: |
+        python scripts/validate-native-startup-windows.py \
+          --sdk-root validation/artifacts/sdk-build/build/TotalCross \
+          --native-root validation/artifacts/windows \
+          --java-source TotalCrossSDK/src/test/resources/native-startup/LinuxStartupProbe.java \
+          --output "${RUNNER_TEMP}/native-startup-windows"
+
+    - name: Preserve Windows runtime evidence
+      if: always()
+      uses: actions/upload-artifact@v7
+      with:
+        name: native-startup-windows-runtime-${{ github.sha }}
+        path: ${{ runner.temp }}/native-startup-windows
+        if-no-files-found: warn
+        retention-days: 30
 
   linux-helper-regression:
     name: Linux fortified helper contract

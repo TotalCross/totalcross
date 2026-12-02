@@ -12,7 +12,13 @@ on:
 
 jobs:
   build:
+    if: ${{ github.event_name != 'workflow_dispatch' }}
     uses: ./.github/workflows/build.yml
     with:
       selective: ${{ github.event_name == 'pull_request' }}
+    secrets: inherit
+
+  native-startup-regression:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    uses: ./.github/workflows/native-startup-regression.yml
     secrets: inherit
