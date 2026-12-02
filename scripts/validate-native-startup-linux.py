@@ -156,7 +156,7 @@ def run_failure_control(install, executable, output):
             "log": str(log_path)}
 
 
-def run_case(name, install, launch_path, relative, path_length, output):
+def run_case(name, install, launch_path, relative, path_length, output, long_constant_probe=False):
     environment = os.environ.copy()
     environment["LD_LIBRARY_PATH"] = str(install)
     environment.pop("LD_PRELOAD", None)
@@ -179,10 +179,12 @@ def run_case(name, install, launch_path, relative, path_length, output):
         fail("%s exited with code %s; see %s" % (name, process.returncode, log_path))
     if re.search(r"buffer overflow detected|SIGABRT|SIGSEGV|Segmentation fault", text, re.I):
         fail("%s emitted an abort or buffer-overflow diagnostic; see %s" % (name, log_path))
-    for marker in REQUIRED_STARTUP_MARKERS:
+    required_markers = (("TC_STARTUP_MARKER", "TC_LONG_CONSTANT_PROBE_COMPLETE")
+                        if long_constant_probe else REQUIRED_STARTUP_MARKERS)
+    for marker in required_markers:
         if marker not in text:
             fail("%s is missing %s; see %s" % (name, marker, log_path))
-    if "TC_FIELD_ARRAY_PASS" not in text:
+    if not long_constant_probe and "TC_FIELD_ARRAY_PASS" not in text:
         fail("%s is missing TC_FIELD_ARRAY_PASS; see %s" % (name, log_path))
 
     path_line = next((line for line in text.splitlines()
@@ -199,7 +201,7 @@ def run_case(name, install, launch_path, relative, path_length, output):
     if os.path.realpath(vm_path) != expected_directory:
         fail("%s discovered vmPath=%r, expected %r" % (name, vm_path, expected_directory))
 
-    controls_expected = True
+    controls_expected = not long_constant_probe
     if controls_expected:
         for marker in REQUIRED_CONTROL_MARKERS:
             if marker not in text:
@@ -215,13 +217,14 @@ def run_case(name, install, launch_path, relative, path_length, output):
         "downstreamControls": controls_expected,
         "log": str(log_path),
     }
-    if name == "normal-path":
+    if not long_constant_probe and name == "normal-path":
         result["failureControl"] = run_failure_control(install, launch_path, output)
     print(json.dumps(result, sort_keys=True))
     return result
 
 
 def main():
+    global APP_NAME
     parser = argparse.ArgumentParser()
     parser.add_argument("--sdk-root", required=True)
     parser.add_argument("--native-root", required=True)
@@ -229,12 +232,16 @@ def main():
     parser.add_argument("--java-source", required=True)
     parser.add_argument("--jpeg-fixture", required=True)
     parser.add_argument("--output", required=True)
+    parser.add_argument("--long-constant-probe", action="store_true",
+                        help="Deploy the independent long-constant regression instead of the field-array probe")
     args = parser.parse_args()
+    if args.long_constant_probe:
+        APP_NAME = "LongConstantNativeProbe"
 
     output = Path(args.output).resolve()
     output.mkdir(parents=True, exist_ok=True)
     install, executable, native_lib, native_launcher = prepare_install(args)
-    results = [run_case(*case, output) for case in
+    results = [run_case(*case, output, args.long_constant_probe) for case in
                scenario_installations(install, executable, output)]
     summary = {
         "status": "passed",

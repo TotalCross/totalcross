@@ -98,12 +98,17 @@ def sdk_home(root):
 
 
 def main():
+    global APP_NAME
     parser = argparse.ArgumentParser()
     parser.add_argument("--sdk-root", required=True)
     parser.add_argument("--native-root", required=True)
     parser.add_argument("--java-source", required=True)
     parser.add_argument("--output", required=True)
+    parser.add_argument("--long-constant-probe", action="store_true",
+                        help="Deploy the independent long-constant regression instead of the field-array probe")
     args = parser.parse_args()
+    if args.long_constant_probe:
+        APP_NAME = "LongConstantNativeProbe"
 
     output = Path(args.output).resolve()
     output.mkdir(parents=True, exist_ok=True)
@@ -158,7 +163,8 @@ def main():
     pe_identities["deployedVm"] = verify_i386_pe(deployed_vm, "deployed Windows VM")
 
     log_path = output / "normal.log"
-    marker_file = install / "tc-field-array-pass.txt"
+    marker_file = install / ("tc-long-constant-runtime-pass.txt" if args.long_constant_probe
+                             else "tc-field-array-pass.txt")
     if marker_file.exists():
         marker_file.unlink()
     with log_path.open("w", encoding="utf-8") as log:
@@ -179,35 +185,40 @@ def main():
     if not marker_file.is_file():
         fail("Windows probe did not create the field-array completion marker")
     marker_text = marker_file.read_text(encoding="utf-8", errors="replace")
-    for marker in REQUIRED_MARKERS:
+    required_markers = (("TC_LONG_CONSTANT_PROBE_COMPLETE",)
+                        if args.long_constant_probe else REQUIRED_MARKERS)
+    for marker in required_markers:
         if marker not in marker_text:
             fail("Windows probe marker file is missing %s" % marker)
 
-    failure_trigger = install / "tc-field-array-force-failure.txt"
-    failure_trigger.write_text("force failure propagation check\n", encoding="utf-8")
-    marker_file.unlink()
-    failure_log = output / "failure-control.log"
-    try:
-        with failure_log.open("w", encoding="utf-8") as log:
-            failure_process = subprocess.run(
-                [str(executable)],
-                cwd=str(install),
-                env=environment,
-                stdout=log,
-                stderr=subprocess.STDOUT,
-                timeout=120,
-                check=False,
-            )
-    finally:
-        if failure_trigger.exists():
-            failure_trigger.unlink()
-    failure_text = failure_log.read_text(encoding="utf-8", errors="replace")
-    if failure_process.returncode == 0 or EXPECTED_FAILURE not in failure_text:
-        fail("forced Windows assertion did not propagate as a failure; see %s" % failure_log)
-    if "TC_STARTUP_COMPLETE" in failure_text or marker_file.exists():
-        fail("forced Windows assertion emitted a completion marker")
-    if re.search(r"buffer overflow detected|SIGABRT|SIGSEGV|access violation", failure_text, re.I):
-        fail("forced Windows assertion emitted a native failure diagnostic")
+    failure_exit_code = None
+    if not args.long_constant_probe:
+        failure_trigger = install / "tc-field-array-force-failure.txt"
+        failure_trigger.write_text("force failure propagation check\n", encoding="utf-8")
+        marker_file.unlink()
+        failure_log = output / "failure-control.log"
+        try:
+            with failure_log.open("w", encoding="utf-8") as log:
+                failure_process = subprocess.run(
+                    [str(executable)],
+                    cwd=str(install),
+                    env=environment,
+                    stdout=log,
+                    stderr=subprocess.STDOUT,
+                    timeout=120,
+                    check=False,
+                )
+        finally:
+            if failure_trigger.exists():
+                failure_trigger.unlink()
+        failure_text = failure_log.read_text(encoding="utf-8", errors="replace")
+        if failure_process.returncode == 0 or EXPECTED_FAILURE not in failure_text:
+            fail("forced Windows assertion did not propagate as a failure; see %s" % failure_log)
+        if "TC_STARTUP_COMPLETE" in failure_text or marker_file.exists():
+            fail("forced Windows assertion emitted a completion marker")
+        if re.search(r"buffer overflow detected|SIGABRT|SIGSEGV|access violation", failure_text, re.I):
+            fail("forced Windows assertion emitted a native failure diagnostic")
+        failure_exit_code = failure_process.returncode
     summary = {
         "status": "passed",
         "architecture": "Win32/I386",
@@ -216,7 +227,7 @@ def main():
         "nativeLauncherSha256": sha256(native_launcher),
         "peIdentities": pe_identities,
         "exitCode": process.returncode,
-        "failureControlExitCode": failure_process.returncode,
+        "failureControlExitCode": failure_exit_code,
         "log": str(log_path),
     }
     (output / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
