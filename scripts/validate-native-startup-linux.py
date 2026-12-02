@@ -19,7 +19,7 @@ import tempfile
 
 
 APP_NAME = "LinuxStartupProbe"
-REQUIRED_STARTUP_MARKERS = ("TC_STARTUP_MARKER", "TC_FIELD_ARRAY_PASS", "TC_STARTUP_COMPLETE")
+REQUIRED_STARTUP_MARKERS = ("TC_STARTUP_MARKER", "TC_STARTUP_COMPLETE")
 REQUIRED_CONTROL_MARKERS = (
     "TC_FILE_CONTROL_PASS",
     "TC_SQLITE_CONTROL_PASS integrity_check=ok",
@@ -182,6 +182,8 @@ def run_case(name, install, launch_path, relative, path_length, output):
     for marker in REQUIRED_STARTUP_MARKERS:
         if marker not in text:
             fail("%s is missing %s; see %s" % (name, marker, log_path))
+    if "TC_FIELD_ARRAY_PASS" not in text:
+        fail("%s is missing TC_FIELD_ARRAY_PASS; see %s" % (name, log_path))
 
     path_line = next((line for line in text.splitlines()
                       if line.startswith("TC_PATH_MARKER appPath=")), None)
