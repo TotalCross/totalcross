@@ -45,7 +45,7 @@ recommendation; no PR or merge will be created.
   canonical hosted builds passed on macOS ARM64, Linux x86_64, and Windows
   Win32/I386. Custom app runtime remains unverified.
 - [x] (2026-12-02) M6 compared #465, finalized the outcome and platform record,
-  and prepared final documentation closeout and remote verification.
+  committed the final report, pushed the branch, and verified the remote ref.
 
 ## Current Architecture and Scope
 
@@ -79,8 +79,8 @@ local `master` and is not the investigation worktree.
    generated opcodes across relevant contexts, and TCZ class/constant-pool
    round-trip bytes. Focused and complete SDK tests and required hosted platform
    builds passed. End-to-end native execution remains unverified.
-3. **M6 closeout.** Finalize the report and verify the pushed investigation
-   branch. Do not create a PR or merge.
+3. **M6 complete.** Final report and evidence are committed on the pushed
+   investigation branch. Do not create a PR or merge.
 
 ## Surprises & Discoveries
 

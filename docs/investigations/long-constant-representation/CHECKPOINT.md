@@ -5,18 +5,19 @@ SPDX-License-Identifier: LGPL-2.1-only
 -->
 # Active checkpoint
 
-- **Active milestone:** M6 — final reconciliation and remote verification.
+- **Active milestone:** Complete — M1 through M6.
 - **Starting revision:** `6beef491f28c63aa364d3661dd5c37ccff01fb0d`.
 - **Starting tree:** `9ddcd0275dad076260e3a60169ab1da870351252`.
 - **Branch/worktree:** `investigation/long-constant-representation` at
   `/Users/flsobral/.codex/worktrees/investigation-long-constant-representation`.
-- **Last commit:** `3173939f9560cadbabe8192d38417575eed69986` (candidate source,
+- **Candidate source commit:** `3173939f9560cadbabe8192d38417575eed69986` (fix,
   regression test, standalone fixture, and investigation evidence).
+- **Closeout state:** Final report is committed and pushed. Local `HEAD` and
+  `origin/investigation/long-constant-representation` were verified equal.
 - **Active paths:** `TotalCrossSDK/src/main/java/tc/tools/converter/oper/OperandConstant.java`,
   converter test fixture and test, standalone repro fixtures, and this
   investigation directory.
-- **Next concrete action:** Commit and push the report closeout, then verify
-  that the remote investigation ref matches local `HEAD`.
+- **Next concrete action:** None; ready for joint review.
 - **Validation completed:** Current master and v7.2.2 converter reproductions;
   full JavaSE reference; `javap -c -v`; controlled instruction differential;
   focused converter/TCZ regression; full SDK `test`; SDK `dist -x test`; focused

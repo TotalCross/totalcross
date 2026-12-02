@@ -139,3 +139,6 @@ their provenance; do not duplicate their contents in this file.
   `python3 scripts/validate-copyright-headers.sh --files <six investigation
   markdown files>` — PASS, 6 files, 0 changed. No tests were rerun for these
   documentation-only edits.
+- Checkpoint completion-state update: `git diff --check` — PASS;
+  copyright validation of `PLAN.md` and `CHECKPOINT.md` — PASS, 2 files,
+  0 changed.
