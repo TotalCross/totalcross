@@ -10,6 +10,7 @@ import com.totalcross.annotations.ReplacedByNativeOnDeploy;
 
 import totalcross.Launcher;
 import totalcross.io.File;
+import totalcross.io.FileNotFoundException;
 import totalcross.io.IOException;
 import totalcross.io.Stream;
 
@@ -70,8 +71,15 @@ final class EncodedImageSource extends ImageSource {
     if (source.captureNativePath(path)) {
       return source;
     }
-    try (File file = new File(path, File.READ_ONLY)) {
-      return fromStream(file);
+    // Preserve Image(String)'s historical missing-image exception after TCZ lookup.
+    File file;
+    try {
+      file = new File(path, File.READ_ONLY);
+    } catch (FileNotFoundException e) {
+      throw new ImageException("Could not load image, file not found: " + path);
+    }
+    try (File input = file) {
+      return fromStream(input);
     }
   }
 
