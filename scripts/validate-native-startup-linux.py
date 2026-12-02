@@ -184,6 +184,7 @@ def run_case(name, install, launch_path, relative, path_length, output,
 
 
 def main():
+    global APP_NAME
     parser = argparse.ArgumentParser()
     parser.add_argument("--sdk-root", required=True)
     parser.add_argument("--native-root", required=True)
@@ -195,6 +196,7 @@ def main():
     parser.add_argument("--long-constant-probe", action="store_true")
     parser.add_argument("--skip-downstream-controls", action="store_true")
     args = parser.parse_args()
+    APP_NAME = args.app_name
 
     output = Path(args.output).resolve()
     output.mkdir(parents=True, exist_ok=True)
