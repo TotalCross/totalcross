@@ -20,8 +20,8 @@ Use known expected values and preserve exact class, SDK, converter, and TCZ iden
 | Class structure | Nested/top-level, inheritance, hidden same-name fields | Owner-aware lookup and inherited layout work | PASS (JavaSE/TCZ); NOT_RUN (native) | Matrix TCZ records in `evidence/INDEX.md` |
 | Resolution reuse | Repeated access; distinct instances/runtime classes; method boundaries | No stale/wrong binding; each instance remains isolated | PASS (JavaSE); NOT_RUN (native binding cache) | Matrix fixture and VM path notes in `FINDINGS.md` |
 | Exception path | Catch exception, then access fields; only after baseline passes | Receiver and field state remain correct | NOT_RUN | — |
-| GC path | Only if allocation/lifetime evidence warrants it | Relevant references remain valid | NOT_APPLICABLE_PENDING | — |
-| Cross-platform native CI | macOS ARM64, Linux x86_64, Windows Win32/I386 via existing workflow | Focused deployed regression succeeds on supported targets | NOT_RUN | CI workflow pending branch push/dispatch |
+| GC path | Only if allocation/lifetime evidence warrants it | Relevant references remain valid | NOT_APPLICABLE | No allocation/lifetime symptom was demonstrated; no GC path was tested. |
+| Cross-platform native CI | macOS ARM64, Linux x86_64, Windows Win32/I386 via existing workflow | Focused deployed regression succeeds on supported targets | PASS | Runs `46844026769` and `46845369669`; all builds and three runtime jobs passed; artifact identities in `evidence/INDEX.md` |
 
 ## Result rules
 

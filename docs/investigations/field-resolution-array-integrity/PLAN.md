@@ -23,8 +23,7 @@ Establish whether valid instance fields or array state become corrupted after Ja
 
 ## Progress
 
-- M0–M3 complete: the small-long minimal case, historical benchmark-shaped `MemorySampler`, and a field-category/class matrix pass on JavaSE and in current/v7.2.2/historical TCZ conversion. Semantic field categories and owner/name symbols agree. No native VM runtime has been executed yet; no production correction is supported.
-- M4/M5 in progress: add the focused field-array probe to the existing hosted native startup workflow and validate it on Linux x86_64, macOS ARM64, and Windows Win32. Runtime outcome pending.
+- M0–M6 complete: the minimal case, benchmark-shaped `MemorySampler`, and field-category/class matrix pass on JavaSE and current/v7.2.2/historical TCZ conversion. The hosted deployed probe passes on Linux x86_64, macOS ARM64, and Windows Win32. The issue symptoms were not reproduced in the tested current path; no production correction is supported.
 
 ## Current Architecture and Scope
 
@@ -45,6 +44,7 @@ The local investigation can exercise JavaSE reference behavior, converter tests,
 - At baseline capture, `origin/master` was the exact common revision supplied to the independent #464 investigator.
 - The minimal class and historical `MemorySampler` shape convert to the expected TCZ field categories on all three source revisions. This does not prove runtime binding or array-header integrity.
 - GitHub requires a manual workflow trigger to exist on the default branch. The branch's existing `merge.yml` dispatch will call the existing native-startup reusable workflow without a PR or a default-branch change.
+- Hosted CI run `46844026769` passed the current field-array probe on all three requested desktop targets. Linux's five path cases and file/SQLite/JPEG controls passed; macOS's normal/symlink cases passed; Windows Win32 returned exit code 0 and its deployed VM hash matched the build artifact.
 
 ## Decision Log
 
@@ -59,8 +59,8 @@ Acceptance is the mission's M1–M6 criteria: exact starting/final revisions; hi
 
 ## Risks and Open Questions
 
-- Current master may not reproduce the historical defect.
-- The official historical artifact may be unavailable or require authenticated retrieval.
+- The current reduced and deployed probes did not reproduce the historical defect; the original benchmark workload and historical native artifact were not executed.
+- The issue-era official artifacts are listed on Actions run `34860170844`, but this investigation did not retrieve or execute them.
 - Invalid array length may be a downstream symptom of a wrong field/object reference.
 - #464 may affect one symptom without explaining field lookup.
 
@@ -70,8 +70,8 @@ The investigation worktree and branch are exclusive. Preserve unrelated data. Ke
 
 ## Outcomes & Retrospective
 
-M1–M3 did not reproduce a field-category/layout defect in the tested JavaSE/converter path. The issue-era converter output also preserves the tested layout, so it is not a historical runtime positive control. M4 remains the discriminator for current native behavior.
+The reduced JavaSE/converter cases preserve the tested field layout, and the current hosted native probe passes. This is `NOT_REPRODUCED`, not proof the historical defect is fixed: the historical native artifact and original full benchmark were not rerun. Issue #464 explains a separate long-constant conversion bug; no causal link to missing fields or invalid array lengths was found.
 
 ## Revision Note
 
-M1–M3 evidence and the hosted runtime probe workset recorded; native runtime result remains pending.
+M0–M6 evidence and both successful hosted dispatches are recorded; final report and closeout revision are being committed.
