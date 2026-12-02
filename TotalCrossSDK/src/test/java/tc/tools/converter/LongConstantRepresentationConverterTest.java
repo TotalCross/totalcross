@@ -54,6 +54,16 @@ class LongConstantRepresentationConverterTest implements TCConstants {
           "long " + valueAndKind[0]);
     }
 
+    int[][] intValuesAndKinds = {
+        {-32769, opr_s18I}, {-32768, opr_s16I}, {-32767, opr_s16I}, {-1, opr_s6I},
+        {0, opr_s6I}, {1, opr_s6I}, {32767, opr_s16I}, {32768, opr_u16},
+        {32769, opr_u16}, {65535, opr_u16}, {65536, opr_u16}, {65537, opr_s18I}
+    };
+    for (int[] valueAndKind : intValuesAndKinds) {
+      assertEquals(valueAndKind[1], new OperandConstant64(valueAndKind[0], type_Int).kind,
+          "int " + valueAndKind[0]);
+    }
+
     int[] doubleValues = {32768, 32769, 65535, 65536};
     for (int value : doubleValues) {
       assertEquals(opr_u16, new OperandConstant64(value, type_Double).kind, "double " + value);
@@ -68,16 +78,18 @@ class LongConstantRepresentationConverterTest implements TCConstants {
 
     TCMethod staticInitializer = findMethod(converted, "<S>");
     assertImmediateValues(staticInitializer, MOV_regL_s18,
-        -32769, -32768, -32767, -1, 0, 1, 32767, 32768, 32769, 65535, 65536);
+        -32769, -32768, -32767, -1, 0, 1, 32767, 32768, 32769, 65535, 65536, 65537);
     assertEquals(1, countImmediate(staticInitializer, MOV_regD_s18, 32768),
         "the double array keeps its double immediate");
+    assertEquals(1, countImmediate(staticInitializer, MOV_regD_s18, 65536),
+        "the double array keeps its upper-bound double immediate");
 
     TCMethod constructor = findMethod(converted, "<C>");
-    assertImmediateValues(constructor, MOV_regL_s18, 32768);
+    assertImmediateValues(constructor, MOV_regL_s18, 32768, 32767, 32769, 65535, 65536, 65537);
     assertEquals(0, countOpcode(constructor, MOV_regD_s18), "instance long initialization must not load a double");
 
     TCMethod runtimeWrite = findMethod(converted, "runtimeArrayWrite");
-    assertImmediateValues(runtimeWrite, MOV_regL_s18, 32768, 32769, 65535, 65536);
+    assertImmediateValues(runtimeWrite, MOV_regL_s18, 32768, 32769, 65535, 65536, 65537);
     assertEquals(0, countOpcode(runtimeWrite, MOV_regD_s18), "long array writes must not load doubles");
 
     assertImmediateValues(findMethod(converted, "localValue"), MOV_regL_s18, 32768);
@@ -117,6 +129,9 @@ class LongConstantRepresentationConverterTest implements TCConstants {
     assertArrayEquals(classBytes, decodedClass, "class instructions survive TCZ serialization");
     assertArrayEquals(constantPoolBytes, decodedConstantPool, "constant pool survives TCZ serialization");
     assertTrue(containsLittleEndianLong(decodedConstantPool, Long.MIN_VALUE));
+    assertTrue(containsLittleEndianLong(decodedConstantPool, -2147483649L));
+    assertTrue(containsLittleEndianLong(decodedConstantPool, -2147483648L));
+    assertTrue(containsLittleEndianLong(decodedConstantPool, 2147483649L));
     assertTrue(containsLittleEndianLong(decodedConstantPool, 2147483647L));
     assertTrue(containsLittleEndianLong(decodedConstantPool, 2147483648L));
     assertTrue(containsLittleEndianLong(decodedConstantPool, 9007199254740991L));
