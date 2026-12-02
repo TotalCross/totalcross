@@ -1,0 +1,257 @@
+# Copyright (C) 2026 Amalgam Solucoes em TI Ltda
+#
+# SPDX-License-Identifier: LGPL-2.1-only
+
+name: Historical issue 465 field-array validation
+on:
+  workflow_call:
+permissions:
+  actions: read
+  contents: read
+jobs:
+  linux-native-reproduction:
+    name: Historical benchmark on issue-era and current Linux artifacts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+    - name: Checkout exact benchmark revision
+      uses: actions/checkout@v6
+      with:
+        ref: eedbf3338833d71b8d8210b95c6c027553b40680
+        path: historical/benchmark-source
+
+    - name: Checkout pinned small JPEG fixture
+      uses: actions/checkout@v6
+      with:
+        repository: TotalCross/totalcross-performance-lab
+        ref: 6ce6c8fa0b2bbd8fdb6ac81a423ab332f9342483
+        path: historical/performance-lab
+
+    - name: Set up JDK 17
+      uses: actions/setup-java@v5
+      with:
+        distribution: temurin
+        java-version: 17
+
+    - name: Install headless Linux runtime libraries
+      run: sudo apt-get update && sudo apt-get install --yes xvfb libegl1 libgles2 libgl1-mesa-dri libglu1-mesa libx11-6 libxext6 libxrender1 libfontconfig1
+
+    - name: Download issue-era SDK and Linux VM artifacts
+      uses: actions/download-artifact@v7
+      with:
+        name: sdk-build
+        path: ${{ runner.temp }}/historical-issue465/old/sdk-build
+        run-id: 34860170844
+        github-token: ${{ github.token }}
+
+    - name: Download issue-era Linux VM artifact
+      uses: actions/download-artifact@v7
+      with:
+        name: linux-amd64
+        path: ${{ runner.temp }}/historical-issue465/old/linux-amd64
+        run-id: 34860170844
+        github-token: ${{ github.token }}
+
+    - name: Download current SDK and Linux VM artifacts
+      uses: actions/download-artifact@v7
+      with:
+        name: sdk-build
+        path: ${{ runner.temp }}/historical-issue465/current/sdk-build
+        run-id: 46844026769
+        github-token: ${{ github.token }}
+
+    - name: Download current Linux VM artifact
+      uses: actions/download-artifact@v7
+      with:
+        name: linux-amd64
+        path: ${{ runner.temp }}/historical-issue465/current/linux-amd64
+        run-id: 46844026769
+        github-token: ${{ github.token }}
+
+    - name: Verify artifact provenance and run the exact benchmark self-test
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        evidence_dir="${RUNNER_TEMP}/historical-issue465/evidence"
+        mkdir -p "${evidence_dir}"
+        old_root="${RUNNER_TEMP}/historical-issue465/old"
+        current_root="${RUNNER_TEMP}/historical-issue465/current"
+        tar -xzf "${old_root}/sdk-build/sdk-build.tar.gz" -C "${old_root}/sdk-build"
+        tar -xzf "${current_root}/sdk-build/sdk-build.tar.gz" -C "${current_root}/sdk-build"
+
+        gh api repos/TotalCross/totalcross/actions/runs/34860170844 \
+          > "${evidence_dir}/old-run.json"
+        gh api repos/TotalCross/totalcross/actions/runs/34860170844/artifacts \
+          > "${evidence_dir}/old-artifacts.json"
+        gh api repos/TotalCross/totalcross/actions/runs/46844026769 \
+          > "${evidence_dir}/current-run.json"
+        gh api repos/TotalCross/totalcross/actions/runs/46844026769/artifacts \
+          > "${evidence_dir}/current-artifacts.json"
+
+        python3 - "${old_root}" "${current_root}" <<'PY'
+        import json
+        import sys
+        from pathlib import Path
+
+        expected = {
+            "old": ("34860170844", "abd74a8be83cbbdbd8a00e7356c8df267f7f7cc5"),
+            "current": ("46844026769", "f03082977054d8b69200c910f242480f96eedbca"),
+        }
+        evidence = Path(sys.argv[1]).parents[0] / "evidence"
+        run_metadata = {
+            "old": json.loads((evidence / "old-run.json").read_text(encoding="utf-8")),
+            "current": json.loads((evidence / "current-run.json").read_text(encoding="utf-8")),
+        }
+        artifact_metadata = {
+            "old": json.loads((evidence / "old-artifacts.json").read_text(encoding="utf-8")),
+            "current": json.loads((evidence / "current-artifacts.json").read_text(encoding="utf-8")),
+        }
+        for label, root_name in zip(("old", "current"), sys.argv[1:]):
+            root = Path(root_name)
+            run_id, commit = expected[label]
+            run = run_metadata[label]
+            assert str(run["id"]) == run_id
+            assert run["head_sha"] == commit
+            artifacts = [artifact for artifact in artifact_metadata[label]["artifacts"]
+                         if artifact["name"] in ("sdk-build", "linux-amd64")]
+            by_name = {artifact["name"]: artifact for artifact in artifacts}
+            assert set(by_name) == {"sdk-build", "linux-amd64"}
+            assert all(not artifact["expired"] for artifact in by_name.values())
+            if label == "old":
+                assert run["head_branch"] == "perf/image-scroll-distributed-benchmark"
+                assert run["event"] == "workflow_dispatch"
+                source_tree = None
+                build_id = None
+            else:
+                paths = [root / "linux-amd64/build-provenance.json",
+                         root / "sdk-build/build-provenance.json"]
+                values = [json.loads(path.read_text(encoding="utf-8")) for path in paths]
+                for path, value in zip(paths, values):
+                    assert value["repository"] == "TotalCross/totalcross", path
+                    assert value["producer"]["runId"] == run_id, path
+                    assert value["source"]["commit"] == commit, path
+                assert values[0] == values[1], label + " SDK and VM provenance differ"
+                source_tree = values[0]["source"]["tree"]
+                build_id = values[0]["build"]["id"]
+            print(json.dumps({"label": label, "runId": run_id,
+                              "sourceCommit": commit, "sourceTree": source_tree,
+                              "buildId": build_id,
+                              "artifacts": {name: artifact["id"]
+                                            for name, artifact in by_name.items()}},
+                             sort_keys=True))
+        PY
+
+        benchmark_root="${GITHUB_WORKSPACE}/historical/benchmark-source/TotalCrossSDK/src/smokeTest/java/totalcross/ui/image"
+        app_source="${benchmark_root}/ImageScrollRealWorkloadBenchmarkApp.java"
+        support_source="${benchmark_root}/ImageRasterBenchmarkSupport.java"
+        fixture="${GITHUB_WORKSPACE}/historical/performance-lab/investigations/7.3.0-functional/cases/image-ownership/fixtures/red-8x8.jpg"
+        test_sha="$(git -C historical/benchmark-source rev-parse HEAD)"
+        test_source_hash="$(sha256sum "${app_source}" | cut -d ' ' -f 1)"
+        support_source_hash="$(sha256sum "${support_source}" | cut -d ' ' -f 1)"
+        fixture_hash="$(sha256sum "${fixture}" | cut -d ' ' -f 1)"
+        corpus="${RUNNER_TEMP}/historical-issue465/corpus-663"
+        mkdir -p "${corpus}"
+        python3 - "${fixture}" "${corpus}" <<'PY'
+        from pathlib import Path
+        import shutil
+        import sys
+
+        fixture = Path(sys.argv[1])
+        corpus = Path(sys.argv[2])
+        for index in range(663):
+            shutil.copyfile(fixture, corpus / ("fixture-%03d.jpg" % index))
+        assert len(list(corpus.glob("*.jpg"))) == 663
+        PY
+
+        run_reproduction() {
+          label="$1"
+          artifact_root="$2"
+          output="${RUNNER_TEMP}/historical-issue465/${label}"
+          sdk="${artifact_root}/sdk-build/build/TotalCross"
+          native="${artifact_root}/linux-amd64"
+          classes="${output}/classes"
+          deploy_root="${output}/deployed"
+          result_root="${output}/self-test"
+          mkdir -p "${classes}" "${deploy_root}"
+          classpath="${sdk}/dist/totalcross-sdk.jar:${sdk}/dist/libs/*"
+
+          mkdir -p "${sdk}/dist/vm/linux" "${sdk}/etc/launchers/linux"
+          cp "${native}/libtcvm.so" "${sdk}/dist/vm/linux/libtcvm.so" || return 1
+          cp "${native}/Launcher" "${sdk}/etc/launchers/linux/Launcher" || return 1
+          chmod +x "${sdk}/etc/launchers/linux/Launcher" || return 1
+
+          javac --release 8 -cp "${classpath}" -d "${classes}" \
+            "${support_source}" "${app_source}" > "${evidence_dir}/${label}-compile.log" 2>&1 || {
+              tail -80 "${evidence_dir}/${label}-compile.log" >&2
+              return 1
+            }
+          jar cf "${output}/ImageScrollRealWorkloadBenchmarkApp.jar" -C "${classes}" . || return 1
+          TOTALCROSS3_HOME="${sdk}" java -cp "${classpath}" tc.Deploy \
+            "${output}/ImageScrollRealWorkloadBenchmarkApp.jar" -linux /p /n \
+            ImageScrollRealWorkloadBenchmarkApp /o "${deploy_root}/" \
+            > "${evidence_dir}/${label}-deploy.log" 2>&1 || {
+              tail -80 "${evidence_dir}/${label}-deploy.log" >&2
+              return 1
+            }
+
+          install="${deploy_root}/install/linux"
+          executable="${install}/ImageScrollRealWorkloadBenchmarkApp"
+          test -x "${executable}" || return 1
+          cp "${native}/libtcvm.so" "${install}/libtcvm.so" || return 1
+          cp "${native}/Launcher" "${install}/Launcher" || return 1
+          chmod +x "${install}/Launcher" || return 1
+          linkage="$(ldd "${install}/libtcvm.so" "${install}/Launcher")" || return 1
+          if grep -q 'not found' <<<"${linkage}"; then
+            printf '%s\n' "${linkage}" >&2
+            return 1
+          fi
+
+          set +e
+          timeout 900s env LD_LIBRARY_PATH="${install}" xvfb-run -a \
+            "${executable}" --mode=self-test --corpus="${corpus}" \
+            --output="${result_root}" \
+            > "${evidence_dir}/${label}-runtime.log" 2>&1
+          status=$?
+          set -e
+          if [ "${status}" -ne 0 ]; then
+            tail -100 "${evidence_dir}/${label}-runtime.log" >&2
+            printf '%s runtime exit=%s\n' "${label}" "${status}" >&2
+            return "${status}"
+          fi
+          grep -F 'image-scroll benchmark complete' "${evidence_dir}/${label}-runtime.log" || return 1
+          test -f "${result_root}/self-test-marker.txt" || return 1
+          test -f "${result_root}/smoke/runs/mask-0-prefetch-off-run-0/summary.json" || return 1
+          test -f "${result_root}/smoke/runs/mask-0-prefetch-off-run-0/frames.csv" || return 1
+          test -f "${result_root}/self-test.zip" || return 1
+          cp -R "${result_root}" "${evidence_dir}/${label}-self-test-output" || return 1
+          sha256sum "${sdk}/dist/totalcross-sdk.jar" \
+            "${native}/libtcvm.so" "${native}/Launcher" \
+            "${evidence_dir}/${label}-runtime.log" \
+            > "${evidence_dir}/${label}-sha256.txt"
+          printf 'status=PASS\nsource=%s\nsource_sha256=%s\nsupport_sha256=%s\nfixture_sha256=%s\n' \
+            "${test_sha}" "${test_source_hash}" "${support_source_hash}" "${fixture_hash}" \
+            > "${evidence_dir}/${label}-result.txt"
+        }
+
+        set +e
+        run_reproduction old "${old_root}"
+        old_status=$?
+        run_reproduction current "${current_root}"
+        current_status=$?
+        set -e
+        printf 'old_status=%s\ncurrent_status=%s\n' \
+          "${old_status}" "${current_status}" > "${evidence_dir}/comparison-status.txt"
+        if [ "${old_status}" -ne 0 ] || [ "${current_status}" -ne 0 ]; then
+          exit 1
+        fi
+
+    - name: Preserve reproduction logs and results
+      if: always()
+      uses: actions/upload-artifact@v7
+      with:
+        name: historical-issue465-linux-${{ github.sha }}
+        path: ${{ runner.temp }}/historical-issue465/evidence
+        if-no-files-found: warn
+        retention-days: 30

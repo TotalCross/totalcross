@@ -12,13 +12,18 @@ on:
         required: false
         type: boolean
         default: false
+      historical-field-validation:
+        description: Re-run the issue-era benchmark self-test against archived desktop artifacts
+        required: false
+        type: boolean
+        default: false
   push:
     branches: [ master ]
   pull_request:
 
 jobs:
   build:
-    if: ${{ !inputs.field-array-validation }}
+    if: ${{ !inputs.field-array-validation && !inputs.historical-field-validation }}
     uses: ./.github/workflows/build.yml
     with:
       selective: ${{ github.event_name == 'pull_request' }}
@@ -28,3 +33,10 @@ jobs:
     if: ${{ inputs.field-array-validation }}
     uses: ./.github/workflows/native-startup-regression.yml
     secrets: inherit
+
+  historical-field-array-validation:
+    if: ${{ inputs.historical-field-validation }}
+    permissions:
+      actions: read
+      contents: read
+    uses: ./.github/workflows/historical-field-array-validation.yml
