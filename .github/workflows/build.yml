@@ -19,7 +19,7 @@ on:
         type: boolean
         default: false
       native-startup-validation:
-        description: Build Linux x86_64, macOS ARM64, Windows Win32, and SDK for focused native validation
+        description: Build only Linux x86_64, macOS ARM64, and SDK for native startup validation
         required: false
         type: boolean
         default: false
@@ -502,7 +502,7 @@ jobs:
         ninja
 
   build-windows:
-    if: ${{ needs.checkout-source.outputs.scope == 'full' }}
+    if: ${{ needs.checkout-source.outputs.scope == 'full' && !inputs.native-startup-validation }}
     name: Build `windows`
     needs: [checkout-source, prepare-native-dependencies, generate-native-bridges]
     runs-on: windows-2022
