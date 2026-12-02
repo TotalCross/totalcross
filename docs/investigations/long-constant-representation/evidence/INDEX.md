@@ -142,3 +142,63 @@ their provenance; do not duplicate their contents in this file.
 - Checkpoint completion-state update: `git diff --check` — PASS;
   copyright validation of `PLAN.md` and `CHECKPOINT.md` — PASS, 2 files,
   0 changed.
+
+## PR #584 homologation — hosted native execution
+
+The following records supersede the earlier milestone's NOT_RUN native runtime
+status. The standalone long-constant probe was built and run using the baseline
+and candidate SDKs on all three requested hosted desktop platforms.
+
+- Clean PR branch: fix/long-constant-representation at
+  b7c3b288136577e8140bcd42af402fc2762f2314, tree
+  28ce522be4e5da85bc3d1a1f093fc43281eadfc9.
+- Shared baseline: source-revision.txt in the baseline artifact records
+  6beef491f28c63aa364d3661dd5c37ccff01fb0d. SDK JAR SHA-256:
+  970876eb5223c494b5b4a5465fb51a1be9fab4e19cab742b53d4f59301a52f5a.
+- Clean PR canonical workflow:
+  [run 46931233149](https://github.com/TotalCross/totalcross/actions/runs/46931233149),
+  head b7c3b288136577e8140bcd42af402fc2762f2314 — PASS. Required Linux x86_64,
+  macOS ARM64, and Windows Win32/I386 build jobs passed.
+- Native baseline/candidate workflow:
+  [run 46932712066](https://github.com/TotalCross/totalcross/actions/runs/46932712066),
+  validation branch head 62d245d65f8e910afcd72d3b6ef94a20cf52b31d — PASS.
+- Runtime validation used the isolated PR #585 harness at exact revision
+  6d9346288e64deb5315a6302b3461cfba059451d. It changed workflows, runner
+  scripts, and a Java test fixture; it did not change native VM implementation
+  sources. Validation-only wiring and its Linux app-name fix are not in the
+  production PR.
+- Candidate SDK JAR used in the native run SHA-256:
+  f0cc41e72e405746c8c41279fd6fd85c6515e99f116b9c0d18fcade2e1fd71b1.
+  The clean PR workflow SDK JAR SHA-256 is
+  97296104b72d3c6d12a7079ed0ba64e7da4f084c5f08c00df13ddd546edf58c4. Both
+  JARs contain 2,089 entries; all entry contents match except
+  META-INF/MANIFEST.MF. The OperandConstant.class entry matches exactly:
+  21ab322507dcfa3c59a2c15d3bbba381d6969b0fec8efbfec03540bbb4359805.
+- Each platform baseline used SDK JAR hash
+  970876eb5223c494b5b4a5465fb51a1be9fab4e19cab742b53d4f59301a52f5a; each
+  candidate used f0cc41e72e405746c8c41279fd6fd85c6515e99f116b9c0d18fcade2e1fd71b1.
+  The independent oracle compared 100 output keys per run. Each baseline had
+  18 predicted mismatches, including the historical 32768L value
+  0x40e0000000000000; every candidate had zero mismatches.
+
+| Platform | Native VM/library SHA-256 | Launcher SHA-256 | Baseline log SHA-256 | Candidate log SHA-256 |
+|---|---|---|---|---|
+| Linux x86_64 | d4d9bfbe288eb5cf0832c47f2fc26fe096696d3045ce68a327bcde50138442fc | 7800c3f71f94f53009b0f35d6e7880b37cd078ab2cafc2e099290b52b72973b3 | c7efebb3f2aada63446d37f36105c4521bc6cb0a95ace3725a767569e6ff582f | 08903273edddb5e175e1fad282792d47af44d38a551e63766422ba0d46cc04d9 |
+| macOS ARM64 | bc697411b5de1ac65ab4f0307a354c9e448c3dddedecbc0fa5244f596c0a1e58 | 1d4073c0a5e56477869e18a1af823433d8ae08ed21d4a6084e8b2e5b1f7aa681 | 2fbf4c567ba156cdc01e23776df939741f437aae6ffd0c19c5c3a519d8ecbae1 | 8b5f02aadb4c3f652fa6efcb614970d5e3fe7a2e61ffd722959948d438041c05 |
+| Windows Win32/I386 | 46b7588d719462826e4dad6e0713530ee7355c80d4d1eb5dea895e965a40f439 | df7a5db122466cc0bd2965f69d6142c87b2337a17f8d5c1d77423897af540ba9 | 3527d359dcb8e97b1fb25ecc8da3b7029238971ed1f49901247364d1b82d2bbd | 92511937039d9ec810814a3422eb30d43f6645b39fb023ac38bb9e16e6f06a43 |
+
+Validation JSON SHA-256 values, in platform baseline/candidate order:
+- Linux x86_64: a6237bc1eae7ee53521a1f29802bf2f6400388ef2f8ed353d0b7e952ba1b946e;
+  89f48348f5a3759c81235a02c5e62b6ff04f1ea8dbff877ee70f535e879079dc.
+- macOS ARM64: 5546e19187f72e54d4f1f7af36aab22383eee6c37d3b4511487e7b847b6a86d9;
+  e34ed982e39228b420ac5fd771ba9cacaffbd5021d3859b67fa3b066e2dec887.
+- Windows Win32/I386: 9c338a363c404330a5f46dbcbc6ca57e6bd581e52ae79845ae974d4a2658c0ce;
+  ea6d4a5ca00211a720e6516f22aa0d108acb493cb1613cd53343e7f9b9169545.
+
+The first validation attempt, run 46932344110, failed before Linux native
+execution because the Linux harness looked for its default executable name.
+The validation-only fix is commit 62d245d65f8e910afcd72d3b6ef94a20cf52b31d.
+The corrected run 46932712066 passed all three platforms. The exact GitHub
+artifact names use the platform prefix native-startup-linux-runtime,
+native-startup-macos-runtime, and native-startup-windows-runtime followed by
+the validation head SHA above; artifacts are available from the run URL.

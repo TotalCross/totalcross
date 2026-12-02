@@ -43,9 +43,14 @@ recommendation; no PR or merge will be created.
 - [x] (2026-12-02) M4 implemented that narrowly scoped candidate correction.
 - [x] (2026-12-02) M5 permanent converter/TCZ regression and SDK tests passed;
   canonical hosted builds passed on macOS ARM64, Linux x86_64, and Windows
-  Win32/I386. Custom app runtime remains unverified.
-- [x] (2026-12-02) M6 compared #465, finalized the outcome and platform record,
-  committed the final report, pushed the branch, and verified the remote ref.
+  Win32/I386.
+- [x] (2026-12-02) M6 compared #465 and completed the original converter
+  investigation report.
+- [x] (2026-12-02) M7 homologated clean PR #584: focused/full SDK tests and
+  distribution passed; canonical CI passed; hosted native baseline reproduced
+  and candidate matched all 100 values on Linux x86_64, macOS ARM64, and
+  Windows Win32/I386. The final report, matrix, and evidence index record exact
+  artifacts and the isolated PR #585 harness revision.
 
 ## Current Architecture and Scope
 
@@ -77,10 +82,13 @@ local `master` and is not the investigation worktree.
    isolates the cause and the correction.
 2. **M5 complete.** Permanent SDK tests assert long-vs-double operand kinds,
    generated opcodes across relevant contexts, and TCZ class/constant-pool
-   round-trip bytes. Focused and complete SDK tests and required hosted platform
-   builds passed. End-to-end native execution remains unverified.
-3. **M6 complete.** Final report and evidence are committed on the pushed
-   investigation branch. Do not create a PR or merge.
+   round-trip bytes. Focused and complete SDK tests and hosted platform builds
+   passed.
+3. **M6 complete.** The original investigation report and issue #465 comparison
+   were committed on the investigation branch.
+4. **M7 complete.** Clean PR #584 focused/full tests, distribution, and canonical
+   CI passed. Hosted baseline and candidate native probes confirmed the defect
+   and correction on all three requested desktop platforms.
 
 ## Surprises & Discoveries
 
@@ -129,20 +137,22 @@ evidence index. A TCZ inspection alone is insufficient for `FIX_VALIDATED`;
 report native app execution separately. Desktop native builds must use hosted
 CI (macOS ARM64, Linux x86_64, Windows Win32/I386); no Windows AMD64. No local
 native desktop builds, Android emulator access, iOS testing, remote Android
-runtime tests, benchmarks, or release publication.
+runtime tests, benchmarks, or release publication. Native desktop runtime
+validation used hosted CI and the standalone probe.
 
-The time budget is 180 minutes from task start, including remote operations.
-Reserve the final 15 minutes for closeout; stop starting experiments/builds at
-minute 165. At milestone boundaries update this checkpoint and evidence, then
-commit, push, and verify the remote head. The explicit task brief authorizes
-these operations and does not require intermediate approval.
+The homologation continuation used the active 120-minute task budget,
+including remote operations, with the final 15 minutes reserved for closeout.
+At milestone boundaries update this checkpoint and evidence, then commit, push,
+and verify the remote head. The explicit task brief authorizes these operations
+and does not require intermediate approval.
 
 ## Risks and Open Questions
 
-- The corrected TC code has not been executed on a native desktop runtime.
-- Existing `merge.yml` dispatch can run the canonical build without a PR, but
-  it requests the full matrix; the narrower native-startup workflow is PR-only
-  and does not run this fixture.
+- Hosted execution covers the standalone regression probe, not a customer
+  application. Android and iOS runtime testing was outside scope.
+- The canonical `merge.yml` workflow builds platform artifacts but does not run
+  this fixture. Native runtime testing used PR #585's harness in an isolated
+  validation branch; the exact dependency and result are in the evidence index.
 - Issue #465 explicitly treats the earlier long-array constant corruption as
   separate; its reported field/object-layout symptoms do not overlap the
   confirmed operand-kind failure.
@@ -158,13 +168,14 @@ fails, fetch and inspect the remote tip before retrying.
 
 ## Outcomes & Retrospective
 
-Outcome: `ROOT_CAUSE_CONFIRMED`. The converter-level defect reproduces on the
-shared baseline and v7.2.2; the controlled candidate corrects the emitted long
-opcode and regression coverage passes. Native runtime validation was not run,
-so the fix is not classified as `FIX_VALIDATED`. See `FINAL-REPORT.md` for the
-release recommendation and limits. Detailed evidence remains in the supporting
+Outcome: `FIX_VALIDATED`. Baseline native execution reproduced the reported
+bits, while the PR candidate matched the independent oracle on Linux x86_64,
+macOS ARM64, and Windows Win32/I386. See `FINAL-REPORT.md` for the release
+recommendation and scope limits. Detailed evidence remains in the supporting
 files and evidence index.
 
 ## Revision Note
 
 - 2026-12-02: Initial plan created after pinning the remote shared baseline.
+- 2026-12-02: Added PR #584 homologation results after hosted baseline/candidate
+  execution superseded the deferred native-runtime status.
