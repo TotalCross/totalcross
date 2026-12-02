@@ -247,6 +247,26 @@ def run_admission_race_case(install, environment, output):
     elapsed = time.monotonic() - started
     marker.unlink()
     text = log_path.read_text(encoding="utf-8", errors="replace")
+    diagnostic_markers = (
+        "TC_STARTUP_COMPLETE",
+        "TC_PROBE_EXIT_CALL_BEGIN",
+        "TC_PROBE_EXIT_CALL_RETURN",
+        "TC_ADMISSION_RACE_REJECTED",
+        "TC_ADMISSION_RACE_EXCEPTION_HANDLED",
+        "TC_ON_EXIT_ENTER",
+        "TC_ON_EXIT_ADMISSION_REJECTED",
+        "TC_ON_EXIT_RELEASE_SENT",
+        "TC_WORKER_RELEASE_OBSERVED",
+        "TC_WORKER_WRITE_COMPLETE",
+        "TC_FINALIZER_RAN",
+    )
+    print(json.dumps({
+        "case": "admission-race-process",
+        "exitCode": process.returncode,
+        "elapsedSeconds": round(elapsed, 3),
+        "markers": [item for item in diagnostic_markers if item in text],
+        "log": str(log_path),
+    }, sort_keys=True), flush=True)
     if "TC_ADMISSION_RACE_REJECTED" not in text:
         fail("admission race did not observe closed-gate rejection; see %s" % log_path)
     if "TC_ON_EXIT_ADMISSION_REJECTED" not in text or "TC_ON_EXIT_RELEASE_SENT" not in text:

@@ -61,6 +61,7 @@ public final class PosixShutdownProbe extends MainWindow {
 
   @Override
   public void onExit() {
+    System.out.println("TC_ON_EXIT_ENTER");
     try {
       new Thread().start();
       System.out.println("TC_ON_EXIT_ADMISSION_FAILURE worker-start-was-accepted");
@@ -122,7 +123,9 @@ public final class PosixShutdownProbe extends MainWindow {
       requesterGo = true;
     } else {
       System.out.println("TC_STARTUP_COMPLETE");
+      System.out.println("TC_PROBE_EXIT_CALL_BEGIN");
       MainWindow.exit(0);
+      System.out.println("TC_PROBE_EXIT_CALL_RETURN");
     }
   }
 
@@ -254,6 +257,7 @@ public final class PosixShutdownProbe extends MainWindow {
           raceAttempts++;
         } catch (IllegalThreadStateException expected) {
           System.out.println("TC_ADMISSION_RACE_REJECTED attempts=" + raceAttempts);
+          System.out.println("TC_ADMISSION_RACE_EXCEPTION_HANDLED type=IllegalThreadStateException");
           return;
         }
         if ((i & 3) == 0) {
