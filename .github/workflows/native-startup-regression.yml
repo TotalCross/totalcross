@@ -11,6 +11,11 @@ on:
       - '.github/workflows/native-startup-regression.yml'
       - 'TotalCrossSDK/src/test/resources/native-startup/**'
       - 'TotalCrossVM/CMakeLists.txt'
+      - 'TotalCrossVM/src/init/startup.c'
+      - 'TotalCrossVM/src/tcvm/context.c'
+      - 'TotalCrossVM/src/tcvm/tcthread.c'
+      - 'TotalCrossVM/src/tcvm/tcthread.h'
+      - 'TotalCrossVM/src/tcvm/posix/tcthread_c.h'
       - 'TotalCrossVM/src/init/posix/startup_c.h'
       - 'TotalCrossVM/src/tests/copy_resolved_path_native_test.c'
       - 'scripts/validate-native-startup-*.py'
@@ -75,7 +80,7 @@ jobs:
         retention-days: 30
 
   linux-native-runtime:
-    name: Linux x86_64 deployed startup and controls
+    name: Linux x86_64 deployed startup and worker shutdown
     needs: canonical-native-build
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -179,7 +184,7 @@ jobs:
         retention-days: 30
 
   macos-native-runtime:
-    name: macOS ARM64 deployed startup smoke
+    name: macOS ARM64 deployed worker shutdown smoke
     needs: canonical-native-build
     runs-on: xcode-27
     timeout-minutes: 30
