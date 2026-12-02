@@ -1,5 +1,6 @@
 // Copyright (C) 2000-2013 SuperWaba Ltda.
-// Copyright (C) 2014-2020 TotalCross Global Mobile Platform Ltda.
+// Copyright (C) 2014-2021 TotalCross Global Mobile Platform Ltda.
+// Copyright (C) 2022-2026 Amalgam Solucoes em TI Ltda
 //
 // SPDX-License-Identifier: LGPL-2.1-only
 
@@ -81,5 +82,10 @@ static VoidP privateThreadFunc(VoidP argP)
 
    pthread_mutex_destroy(&targs->state_mutex);
    pthread_cond_destroy(&targs->state_cv);
+#ifdef ANDROID
+   // Keep the worker counted until it has stopped using thread args and VM
+   // state, so shutdown can safely decide whether native cleanup may proceed.
+   __atomic_sub_fetch(&threadCount, 1, __ATOMIC_SEQ_CST);
+#endif
    pthread_exit((VoidP)0);
 }

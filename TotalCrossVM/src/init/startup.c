@@ -79,6 +79,14 @@ static Context initAll(CharP* args)
 
 static void destroyAll() // must be in inverse order of initAll calls
 {
+#if defined(ANDROID)
+   if (__atomic_load_n(&threadCount, __ATOMIC_SEQ_CST) > 0)
+   {
+      // Android privateExit terminates the process. Keep live worker contexts
+      // and their resources intact until then instead of racing their users.
+      return;
+   }
+#endif
    threadDestroyAll(); // first all threads must be destroyed - NOTE: when debugging on win32, this may hang the Visual C++ ide.
    destroyingApplication = true; // now is safe to destroy all objects
    runFinalizers();

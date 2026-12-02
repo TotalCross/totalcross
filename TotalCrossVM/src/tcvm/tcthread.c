@@ -1,5 +1,6 @@
 // Copyright (C) 2000-2013 SuperWaba Ltda.
-// Copyright (C) 2014-2020 TotalCross Global Mobile Platform Ltda.
+// Copyright (C) 2014-2021 TotalCross Global Mobile Platform Ltda.
+// Copyright (C) 2022-2026 Amalgam Solucoes em TI Ltda
 //
 // SPDX-License-Identifier: LGPL-2.1-only
 
@@ -56,16 +57,28 @@ void threadCreateJava(Context currentContext, TCObject this_)
    if (a != null)
    {
       ThreadHandle h;
+#if defined(ANDROID)
+      // Publish the worker before starting it so shutdown cannot miss a newly
+      // created thread while it is already using VM contexts.
+      __atomic_add_fetch(&threadCount, 1, __ATOMIC_SEQ_CST);
+#endif
       h = threadCreateNative(currentContext, privateThreadFunc, this_);
       setObjectLock(a, UNLOCKED);
+#if defined(ANDROID)
+      if (h == null)
+         __atomic_sub_fetch(&threadCount, 1, __ATOMIC_SEQ_CST);
+#else
       if (h != null) // exception already thrown
          threadCount++;
+#endif
    }
 }
 
 void threadDestroy(ThreadHandle h, bool threadDestroyingItself)
 {
+#if !defined(ANDROID)
    threadCount--;
+#endif
    privateThreadDestroy(h,threadDestroyingItself);
 }
 
