@@ -146,6 +146,7 @@ jobs:
         benchmark_root="${GITHUB_WORKSPACE}/historical/benchmark-source/TotalCrossSDK/src/smokeTest/java/totalcross/ui/image"
         app_source="${benchmark_root}/ImageScrollRealWorkloadBenchmarkApp.java"
         support_source="${benchmark_root}/ImageRasterBenchmarkSupport.java"
+        sound_asset="${GITHUB_WORKSPACE}/TotalCrossSDK/src/main/resources/totalcross/res/mp3/chime.mp3"
         fixture="${GITHUB_WORKSPACE}/historical/performance-lab/investigations/7.3.0-functional/cases/image-ownership/fixtures/red-8x8.jpg"
         test_sha="$(git -C historical/benchmark-source rev-parse HEAD)"
         test_source_hash="$(sha256sum "${app_source}" | cut -d ' ' -f 1)"
@@ -175,19 +176,28 @@ jobs:
           local deploy_root="${output}/deployed"
           local result_root="${output}/self-test"
           local stage_log="${evidence_dir}/${label}-stages.log"
+          local native_vm
+          local native_launcher
           printf 'start\n' > "${stage_log}"
           mkdir -p "${classes}" "${deploy_root}" || return 1
           classpath="${sdk}/dist/totalcross-sdk.jar:${sdk}/dist/libs/*"
+
+          native_vm="$(find "${native}" -type f -name libtcvm.so -print -quit)"
+          native_launcher="$(find "${native}" -type f -name Launcher -print -quit)"
+          if [ -z "${native_vm}" ] || [ -z "${native_launcher}" ]; then
+            echo 'failed to locate canonical VM and launcher artifacts' >> "${stage_log}"
+            return 1
+          fi
 
           mkdir -p "${sdk}/dist/vm/linux" "${sdk}/etc/launchers/linux" || {
             echo 'failed to prepare canonical SDK launcher paths' >> "${stage_log}"
             return 1
           }
-          cp "${native}/libtcvm.so" "${sdk}/dist/vm/linux/libtcvm.so" || {
+          cp "${native_vm}" "${sdk}/dist/vm/linux/libtcvm.so" || {
             echo 'failed to stage canonical VM in the SDK' >> "${stage_log}"
             return 1
           }
-          cp "${native}/Launcher" "${sdk}/etc/launchers/linux/Launcher" || {
+          cp "${native_launcher}" "${sdk}/etc/launchers/linux/Launcher" || {
             echo 'failed to stage canonical launcher in the SDK' >> "${stage_log}"
             return 1
           }
@@ -215,9 +225,9 @@ jobs:
           test -x "${executable}" || return 1
           mkdir -p "${install}/device" || return 1
           chmod u+rwx "${install}/device" || return 1
-          touch "${install}/device/chime.mp3" || return 1
-          cp "${native}/libtcvm.so" "${install}/libtcvm.so" || return 1
-          cp "${native}/Launcher" "${install}/Launcher" || return 1
+          cp "${sound_asset}" "${install}/device/chime.mp3" || return 1
+          cp "${native_vm}" "${install}/libtcvm.so" || return 1
+          cp "${native_launcher}" "${install}/Launcher" || return 1
           chmod +x "${install}/Launcher" || return 1
           linkage="$(ldd "${install}/libtcvm.so" "${install}/Launcher")" || return 1
           if grep -q 'not found' <<<"${linkage}"; then
@@ -247,7 +257,7 @@ jobs:
           test -f "${result_root}/self-test.zip" || return 1
           cp -R "${result_root}" "${evidence_dir}/${label}-self-test-output" || return 1
           sha256sum "${sdk}/dist/totalcross-sdk.jar" \
-            "${native}/libtcvm.so" "${native}/Launcher" \
+            "${native_vm}" "${native_launcher}" \
             "${evidence_dir}/${label}-runtime.log" \
             > "${evidence_dir}/${label}-sha256.txt"
           printf 'status=PASS\nsource=%s\nsource_sha256=%s\nsupport_sha256=%s\nfixture_sha256=%s\n' \
