@@ -209,10 +209,11 @@ jobs:
           fi
 
           set +e
-          timeout 900s env LD_LIBRARY_PATH="${install}" xvfb-run -a \
-            "${executable}" --mode=self-test --corpus="${corpus}" \
-            --output="${result_root}" \
-            > "${evidence_dir}/${label}-runtime.log" 2>&1
+          (
+            cd "${install}" && timeout 900s env LD_LIBRARY_PATH="${install}" \
+              xvfb-run -a "${executable}" --mode=self-test --corpus="${corpus}" \
+                --output="${result_root}"
+          ) > "${evidence_dir}/${label}-runtime.log" 2>&1
           status=$?
           set -e
           if [ "${status}" -ne 0 ]; then
