@@ -93,12 +93,6 @@ public class Resources {
       } catch (ImageException e) {
       }
     }
-    if (floatingFrg == null) {
-        try {
-        	floatingFrg = new Image(folder + "floatingFrg.png");
-        } catch (ImageException e) {
-        }
-      }
     if(multibutton == null) {
   	  try {
   		  multibutton = new Image(folder + "multibutton.png");
@@ -116,12 +110,6 @@ public class Resources {
         multiedit = new Image(folder + "multiedit.png");
       } catch (ImageException e) {
       }
-    }
-    if (outlinededit == null) {
-    	try {
-    		outlinededit = new Image(folder + "outlined_edit.png");
-    	} catch (ImageException e) {
-    	}
     }
     if (progressbarv == null) {
       try {
@@ -265,6 +253,16 @@ public class Resources {
     Settings.showDesktopMessages = b;
   }
 
+  /** Default artwork for controls that have no Android or Holo variant. */
+  private static void loadComponentImages() throws ImageException, IOException {
+    if (floatingFrg == null) {
+      floatingFrg = new Image("totalcross/res/mat/floatingFrg.png");
+    }
+    if (outlinededit == null) {
+      outlinededit = new Image("totalcross/res/mat/outlined_edit.png");
+    }
+  }
+
   public static void uiStyleChanged() {
     try {
       switch (Settings.uiStyle) {
@@ -277,6 +275,7 @@ public class Resources {
         break;
       }
       loadImages("totalcross/res/android/"); // always load android UI
+      loadComponentImages();
       try (File test = new File("device/chime.mp3")) {
         if (!test.exists()) {
           try (File writeTo = new File("device/chime.mp3", File.CREATE_EMPTY)) {
