@@ -1,0 +1,126 @@
+{
+  "schemaVersion": 1,
+  "classification": "FIX_VALIDATED",
+  "source": {
+    "baselineCommit": "6beef491f28c63aa364d3661dd5c37ccff01fb0d",
+    "baselineTree": "9ddcd0275dad076260e3a60169ab1da870351252",
+    "candidateCommit": "189bb9bcfccdca87f140781129d47fc6a7b7c15a"
+  },
+  "device": {
+    "serial": "emulator-5554",
+    "api": 30,
+    "abi": "arm64-v8a",
+    "fingerprint": "google/sdk_gphone_arm64/emulator_arm64:11/RSR1.240422.006/12134477:userdebug/dev-keys",
+    "emulatorVersion": "36.3.10"
+  },
+  "candidateArtifacts": {
+    "sdkJarSha256": "eaa08b053592d00ec7332fcf4e808680ac3e71c501879d13037076eff3d085ed",
+    "androidAabSha256": "5d4e15f53778a43bc44f5791c1d6bdea60197cfa0c93645b7a3f2cc0e7c404fd",
+    "libtcvmSha256": "54f93c042e1d87d534de2d076a8822495e98157040b3031bd44404d518eb431e",
+    "libtcvmBuildId": "ef669cdac292cb7d9aec24e818c03acd6cee8b77",
+    "probeApkSha256": {
+      "normal": "5a2a0c18e6eec376e94e126c040f71aa782374f37f89a8d05a24d0d5ef9e700b",
+      "activeWorker": "46ef48908b162461818c0a2fbe7393964b5f36efdeae95a62208f1256f955431",
+      "fileIo": "f3bc07d72bc71c02fa196e34ebe8d20e0209d36a08b68e5bebc869ea76611750",
+      "sqlite": "c70545ea08c89aebc401f35b7c6653aaf8f21353fcd959902525b831a48036a6",
+      "externalPermission": "1a669aac4a4391d5e6a0969c3eab2fdf7d358ea9ba3945758a384100db1b2a19",
+      "workerRequestedExit": "62d3e083349a3d778d196705add5fe02393b4a5126591e54f384ad3ad28c13d2",
+      "repeatedExitRequests": "7a9ced9c05f721d6e003de8cc94257a3c3da74e5c4b37c180b1f8dc5a99df01f"
+    }
+  },
+  "results": [
+    {
+      "scenario": "common-master file-I/O shutdown",
+      "result": "FAIL",
+      "runs": "1/1",
+      "pids": [5698],
+      "signature": "FORTIFY destroyed pthread mutex; SIGABRT on Thread-2"
+    },
+    {
+      "scenario": "diagnostic deterministic barrier",
+      "result": "FAIL",
+      "runs": "1/1 controlled failure",
+      "pid": 6944,
+      "tid": 6977,
+      "mutex": "0xb400007a1cc67408",
+      "finding": "main teardown destroyed the worker Context.usageLockMutex before executeMethod return-path lock"
+    },
+    {
+      "scenario": "candidate diagnostic barrier",
+      "result": "PASS",
+      "note": "earlier guard iteration logged cleanup skipped while a worker was live; worker later destroyed its own context; diagnostic hold and hooks were enabled"
+    },
+    {
+      "scenario": "candidate production file-I/O exit during active writes",
+      "result": "PASS",
+      "runs": "10/10",
+      "pids": [9361, 9420, 9476, 9531, 9587, 9645, 9703, 9758, 9813, 9870],
+      "crashSignatures": 0,
+      "logs": "/tmp/android-thread-shutdown/candidate-final/fileio-cycles/fileio-*.log"
+    },
+    {
+      "scenario": "candidate production normal exit and repeated startup",
+      "result": "PASS",
+      "runs": "3/3",
+      "pids": [9939, 10023, 10088]
+    },
+    {
+      "scenario": "candidate production exit with active Java worker",
+      "result": "PASS",
+      "pid": 10164,
+      "logs": "/tmp/android-thread-shutdown/candidate-final/smoke/active-worker.log"
+    },
+    {
+      "scenario": "candidate production exit during SQLite activity",
+      "result": "PASS",
+      "pid": 10260,
+      "logs": "/tmp/android-thread-shutdown/candidate-final/smoke/sqlite.log"
+    },
+    {
+      "scenario": "candidate production external-storage permission grant",
+      "result": "PASS",
+      "pid": 10410,
+      "finding": "write completed and process exited"
+    },
+    {
+      "scenario": "candidate production external-storage permission denial",
+      "result": "PASS",
+      "pid": 10822,
+      "finding": "write returned EACCES; exit requested; process exited without FORTIFY",
+      "logs": "/tmp/android-thread-shutdown/candidate-final/permission-denial-confirmed.log"
+    },
+    {
+      "scenario": "candidate production worker-requested exit",
+      "result": "PASS",
+      "pid": 11083,
+      "logs": "/tmp/android-thread-shutdown/candidate-final/worker-exit-probe/run.log"
+    },
+    {
+      "scenario": "candidate production repeated exit requests from two ready workers",
+      "result": "PASS",
+      "pid": 11287,
+      "logs": "/tmp/android-thread-shutdown/candidate-final/repeated-exit-probe/run-real.log"
+    },
+    {
+      "scenario": "candidate background/foreground followed by exit",
+      "result": "BLOCKED",
+      "pid": 8711,
+      "finding": "independent TC Event Thread SIGSEGV in SkCanvas/EGL surface teardown before the I05 exit path"
+    },
+    {
+      "scenario": "exit during active flush or close",
+      "result": "NOT_RUN",
+      "finding": "fixture exits during the write loop; no separate active flush/close barrier was added"
+    },
+    {
+      "scenario": "hosted desktop compile/link",
+      "result": "NOT_RUN",
+      "finding": "all source edits are Android-guarded; existing dispatch entry points do not provide a safe desktop-only matrix without also starting excluded platform jobs"
+    }
+  ],
+  "logsRoot": "/tmp/android-thread-shutdown",
+  "fixtureSource": {
+    "path": "candidate-fileio-probe-Main.java.txt",
+    "sha256": "304b96bd9fa1a95efa7577de8fc781498b76ae56337366bce39ad61df8ac96df"
+  }
+}

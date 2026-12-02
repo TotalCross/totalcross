@@ -77,8 +77,39 @@ ordering in the same scenario, but it is not the established owner of the
 reported mutex. The earlier delayed-exit run remains scheduling-confounded and
 is not evidence for or against the cause.
 
+## Candidate Correction and Risk
+
+The Android-only candidate counts VM-managed Java workers atomically from
+before `pthread_create()` makes the worker runnable until the POSIX thread
+wrapper has finished using its thread arguments and VM state. If
+`destroyAll()` sees a live worker, it returns before `threadDestroyAll()`,
+finalizers, context destruction, or global teardown. The existing Android
+`privateExit()` then calls `System.exit(3)` as before. When the count is zero,
+the existing cleanup path runs. No cancellation, join, global lock, sleep, or
+unbounded wait was added; the non-Android branches preserve their prior
+thread-count behavior.
+
+The cause and teardown order are established by the diagnostic barrier. A
+candidate diagnostic run with the active-thread guard recorded the cleanup
+skip while the worker was live, then the worker destroyed its own context
+after the host released it. The final production configuration has diagnostics
+disabled and passed ten file-I/O shutdown cycles plus normal, active-worker,
+SQLite, permission grant/denial, worker-requested exit, and concurrent repeated
+exit requests. Artifact hashes and process IDs are in
+`evidence/candidate-validation-results.json`.
+
+This correction relies on immediate process termination when a worker remains
+live. In that path it deliberately leaves native VM cleanup and application
+finalizers to process reclamation, so an in-flight application write or other
+finalizer-dependent work may not complete. This is limited to Android exit
+with at least one live VM-managed worker; normal exit with no live workers
+retains existing cleanup. The candidate introduces no self-join or lock-order
+risk, but maintainers should retain the finalizer tradeoff in the release
+decision.
+
 ## Scope and Issue #432
 
 Issue #432 broadly covers thread/context/GC safety and recommends cooperative
-Android shutdown. The I05 signature is a narrower observed destroyed-mutex
-abort. Whether they share a specific cause remains unproven.
+Android shutdown. This candidate addresses the confirmed I05 destroyed-mutex
+ordering only; it does not redesign general thread, context, or GC lifecycle.
+The broader issue remains open for separate investigation.

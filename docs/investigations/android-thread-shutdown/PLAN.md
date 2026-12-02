@@ -46,10 +46,13 @@ reference.
 - [x] M2–M3: captured a matching native tombstone and used a host-controlled
   barrier to prove that the worker's `Context.usageLock` is destroyed before
   its `executeMethod()` return-path lock.
-- [ ] M4–M5: implement only an evidence-backed candidate and validate it on the
-  API 30 ARM64 emulator plus applicable hosted desktop builds.
-- [ ] M6: assess issue scope, consolidate evidence and reports, commit, push,
-  and verify the remote investigation head before the final 15 minutes.
+- [x] M4–M5: implement the Android-only active-worker teardown guard after
+  causal proof; build and validate the production configuration on API 30
+  ARM64. Hosted desktop validation was not run because the code is guarded by
+  `ANDROID` and existing dispatch triggers include excluded platform jobs.
+- [x] M6: assess issue scope, consolidate evidence and reports, push the final
+  documentation checkpoint, verify the remote investigation head, and release
+  the emulator.
 
 ## Current Architecture and Scope
 
@@ -127,6 +130,14 @@ production diff.
   `destroyContexts()` destroy that mutex, then released the worker to reproduce
   FORTIFY at the same address. Matching Build ID and disassembly confirm the
   exact lock operation; see `evidence/causal-context-lock.md`.
+- The candidate counts Android VM-managed workers from before thread creation
+  through their final wrapper cleanup. `destroyAll()` skips destructive VM
+  teardown only while that count is nonzero; existing `privateExit()` then
+  terminates the process. This avoids waiting, cancellation, and self-join.
+- Candidate production passed ten active file-I/O exit cycles, three normal
+  exits, active-worker, SQLite, permission grant/denial, worker-requested exit,
+  and concurrent repeated-exit checks. Background/foreground still fails in a
+  separate Skia/EGL path before I05 exit; see `TEST-MATRIX.md`.
 
 ## Decision Log
 
@@ -150,13 +161,16 @@ under a separate task-specific directory outside tracked source.
 
 ## Risks and Open Questions
 
-- Which native operation locks the reported mutex, and who owns it?
-- Does common master start the probe before independent graphics/resource
-  failures occur?
-- Can the API 30 emulator expose readable tombstones and matching symbols?
-- The historical race is intermittent and the previous ten-run sample does not
-  establish its frequency or exact active operation.
-- Android runtime validation is unavailable until the named AVD is started.
+- The candidate skips VM finalizers and teardown when an Android managed worker
+  is still alive; in-flight application operations may not complete before
+  process exit. Maintainers must evaluate this explicit cleanup tradeoff.
+- Candidate production validation is on one API 30 ARM64 emulator; ten cycles
+  are regression evidence, not a statistical guarantee.
+- Active flush/close shutdown was not isolated. Background/foreground testing
+  remains blocked by an independent Skia/EGL failure before I05 exit.
+- No desktop compile/link CI was run because the code changes are Android-only
+  after preprocessing and existing dispatch would start excluded platform
+  jobs. No desktop behavior is claimed.
 
 ## Idempotence and Recovery
 
@@ -170,11 +184,14 @@ the candidate correction.
 
 ## Outcomes & Retrospective
 
-M1–M3 are complete. Historical and common-master runs reproduce I05, and the
+M1–M6 are complete. Historical and common-master runs reproduce I05, the
 deterministic diagnostic barrier establishes the exact destroyed mutex and
-ordering. See `evidence/INDEX.md`,
-`evidence/current-master-probe-results.json`, and
-`evidence/causal-context-lock.md` for artifact identities and details.
+ordering, and the Android production candidate passes its bounded regression
+matrix. The dedicated branch is pushed and verified; emulator access is
+released. See `evidence/INDEX.md`,
+`evidence/current-master-probe-results.json`,
+`evidence/candidate-validation-results.json`, and
+`evidence/causal-context-lock.md` for identities and details.
 
 ## Revision Note
 

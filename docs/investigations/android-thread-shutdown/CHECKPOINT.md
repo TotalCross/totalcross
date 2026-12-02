@@ -7,8 +7,9 @@ SPDX-License-Identifier: LGPL-2.1-only
 
 ## State
 
-- Active milestone: M4–M5 — candidate correction and production validation.
-- Last pushed milestone commit: `c952590d2` (`docs(android): record shutdown baseline`).
+- Investigation milestones M1–M6 complete; final report and evidence are ready
+  for joint human review.
+- Tested source commit: `189bb9bcfccdca87f140781129d47fc6a7b7c15a`.
 - Starting source: `6beef491f28c63aa364d3661dd5c37ccff01fb0d`.
 - Starting tree: `9ddcd0275dad076260e3a60169ab1da870351252`.
 - Worktree: `/Users/flsobral/.codex/worktrees/android-thread-shutdown`.
@@ -25,16 +26,9 @@ SPDX-License-Identifier: LGPL-2.1-only
 
 ## Next Concrete Action
 
-M2–M3 are complete. The common-master diagnostic barrier proves that
-`destroyContexts()` destroys a worker's `Context.usageLock` while the worker is
-held inside the `executeMethod()` return path; releasing it deterministically
-reproduces FORTIFY at that same mutex. See `evidence/causal-context-lock.md`
-and `evidence/diagnostic-trace.patch`. Temporary instrumentation has been
-removed from the candidate source. Complete M4–M5 review, record final
-production artifact hashes and API 30 results, then commit and push the
-candidate/final report. Closeout must restore emulator app-op/runtime
-permission state, restore the prior I08 app only if a verified APK is
-available, and stop `emulator-5554`.
+No further investigation work is planned. The causal proof, Android candidate,
+validation matrix, and closeout are committed on the dedicated branch. It is
+ready for joint human review; no PR or issue update was created.
 
 ## Validation Completed
 
@@ -44,13 +38,17 @@ available, and stop `emulator-5554`.
 - Confirmed investigation branch did not exist before worktree creation.
 - Confirmed PR #571 and #573 were not in the common baseline; no integration
   overlay was needed for the probe modes run.
-- Built the current SDK, Android runtime/AAB, and five I05 APK modes on common
-  master. The API 30 ARM64 emulator is `emulator-5554` with fingerprint
+- Built baseline and candidate Android runtime/AABs and probe APKs. The API 30
+  ARM64 emulator is `emulator-5554` with fingerprint
   `google/sdk_gphone_arm64/emulator_arm64:11/RSR1.240422.006/12134477:userdebug/dev-keys`.
-- Reproduced the destroyed-mutex abort in 1/1 current-master file-I/O run.
-  Normal exit, active Java worker, SQLite, and external-storage permission
-  grant completed. Background/foreground, permission denial, repeated exit,
-  and worker-requested exit remain untested.
+- Reproduced the destroyed-mutex abort on common master at 1/1 and later
+  established its exact cause with the deterministic barrier. Candidate
+  production passed 10 file-I/O cycles, 3 normal exits, active-worker,
+  SQLite, permission grant/denial, worker-requested exit, and repeated-exit
+  checks. Background/foreground is blocked by an independent Skia/EGL SIGSEGV.
+- Restored `MANAGE_EXTERNAL_STORAGE` app-op to `default`, storage permissions
+  to denied, removed the two named probe files, and stopped `emulator-5554`.
+  No I08 APK was available; only AAB files were found, and none was installed.
 - A 2.5-second exit hold without a worker barrier suppressed the failure by
   changing scheduling; this is confounded evidence, not a pass or correction.
 - Existing readable tombstones were unrelated older EGL crashes. The initial
@@ -62,13 +60,16 @@ available, and stop `emulator-5554`.
 
 - Current-master deterministic failure capture and exact mutex owner: PASS;
   see `evidence/causal-context-lock.md`.
-- Candidate production build and API 30 scenario matrix: active; results will
-  be recorded in `TEST-MATRIX.md` and `evidence/INDEX.md`.
-- Hosted desktop compile/link validation: pending; current candidate changes
-  are enclosed in Android preprocessor branches, and no narrow reusable
-  workflow trigger has been identified.
-- Restore emulator app/op state and prior I08 app package at closeout if its
-  original APK remains available.
+- Candidate production build and API 30 scenarios: PASS except independent
+  background/foreground Skia/EGL SIGSEGV; see `TEST-MATRIX.md`.
+- Hosted desktop compile/link validation: NOT_RUN; all changes are enclosed in
+  Android preprocessor branches, and existing workflow dispatch would start
+  excluded platform jobs.
+- Android 11 retained a `USER_FIXED` denial flag for READ_EXTERNAL_STORAGE;
+  the permission remains denied, and this system image has no
+  `pm clear-permission-flags` command. A global permission reset was avoided.
+- Active flush/close testing and desktop hosted compile/link remain NOT_RUN;
+  see `TEST-MATRIX.md` and `FINAL-REPORT.md`.
 
 ## Decisions Still Active
 
@@ -79,7 +80,7 @@ available, and stop `emulator-5554`.
 
 ## Resume
 
-Read this checkpoint, then the candidate diff and final validation table. Use
-`evidence/INDEX.md`, `evidence/current-master-probe-results.json`, and
-`evidence/causal-context-lock.md` for baseline and causal identities; keep the
-full logs under `/tmp/android-thread-shutdown`.
+Read this checkpoint, then `FINAL-REPORT.md` and `TEST-MATRIX.md`. Use
+`evidence/INDEX.md`, `evidence/candidate-validation-results.json`, and
+`evidence/causal-context-lock.md` for identities; full logs remain under
+`/tmp/android-thread-shutdown`.

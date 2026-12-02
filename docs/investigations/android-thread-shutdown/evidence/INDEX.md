@@ -78,3 +78,48 @@ instructions here.
   SHA-256 `ed85c9825169a3ad5e489b7f208246d8c067a1125811931b5ff26c5d63af36c0`.
   It logged cleanup skipped with a live worker and no destroyed-mutex abort;
   the 20-second hold makes it diagnostic-only, not production evidence.
+
+## M4–M5: Candidate Production Validation
+
+- Candidate source commit: `189bb9bcfccdca87f140781129d47fc6a7b7c15a`.
+  Candidate Android AAB SHA-256
+  `5d4e15f53778a43bc44f5791c1d6bdea60197cfa0c93645b7a3f2cc0e7c404fd`;
+  `libtcvm.so` SHA-256
+  `54f93c042e1d87d534de2d076a8822495e98157040b3031bd44404d518eb431e`,
+  Build ID `ef669cdac292cb7d9aec24e818c03acd6cee8b77`. The SDK jar SHA-256 is
+  `eaa08b053592d00ec7332fcf4e808680ac3e71c501879d13037076eff3d085ed`.
+- Production-config Android command passed from
+  `TotalCrossVM/android`:
+  `ANDROID_HOME=/Users/flsobral/Library/Android/sdk ANDROID_SDK_ROOT=/Users/flsobral/Library/Android/sdk ./gradlew assembleAssets bundleRelease --warning-mode=none --console=plain`.
+  Full log: `/tmp/android-thread-shutdown/candidate-final/build.log`.
+- Candidate production file-I/O shutdown passed 10/10 cycles on the API 30
+  ARM64 emulator. PIDs: 9361, 9420, 9476, 9531, 9587, 9645, 9703, 9758,
+  9813, and 9870. All recorded `WRITE_BEGIN` and `EXIT_REQUEST`, all
+  terminated, and none recorded FORTIFY or a fatal signal. Log snapshots are
+  `/tmp/android-thread-shutdown/candidate-final/fileio-cycles/`.
+- Other production passes: normal exit/restart 3/3 (PIDs 9939, 10023, 10088);
+  active Java worker (10164); SQLite activity (10260); external permission
+  grant (10410); external permission denial/EACCES (10822); worker-requested
+  exit (11083); two simultaneous worker exit requests (11287). Per-mode APK
+  hashes, status details, and log paths are in
+  `candidate-validation-results.json`.
+- Background/foreground attempt failed before the I05 exit path with an
+  independent `TC Event Thread` SIGSEGV in Skia/EGL surface teardown (PID
+  8711, Build ID `c2d4fbdc0e72a7e15f1e5dcf1dd5fe2a1dd595cd`). This remains
+  separate from the destroyed-mutex cause. An active flush/close barrier was
+  not run.
+- The first concurrent-exit test harness used `Object.notifyAll()`, which the
+  TotalCross converter rejects as unavailable on devices. The probe was
+  changed to a volatile readiness gate; that production APK deployed and the
+  repeated-exit scenario passed. This was a harness limitation, not a VM
+  candidate failure.
+- Desktop hosted CI was not run: all product edits are guarded by
+  `ANDROID`; the repository's available dispatch path runs a broader platform
+  matrix including excluded jobs, and no narrow desktop-only trigger exists.
+  No desktop runtime claim is made. The background/foreground, flush/close,
+  and desktop validation limits remain explicit in `TEST-MATRIX.md`.
+- The minimal current file-I/O probe source is preserved as
+  `candidate-fileio-probe-Main.java.txt` (SHA-256
+  `304b96bd9fa1a95efa7577de8fc781498b76ae56337366bce39ad61df8ac96df`).
+  APKs and full logs remain outside the repository under
+  `/tmp/android-thread-shutdown/candidate-final/`.
