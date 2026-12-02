@@ -67,12 +67,16 @@ def sdk_home(root):
 
 
 def main():
+    global APP_NAME
     parser = argparse.ArgumentParser()
     parser.add_argument("--sdk-root", required=True)
     parser.add_argument("--native-root", required=True)
     parser.add_argument("--java-source", required=True)
     parser.add_argument("--output", required=True)
+    parser.add_argument("--app-name", default=APP_NAME)
+    parser.add_argument("--long-constant-probe", action="store_true")
     args = parser.parse_args()
+    APP_NAME = args.app_name
 
     output = Path(args.output).resolve()
     output.mkdir(parents=True, exist_ok=True)
@@ -136,11 +140,15 @@ def main():
         fail("Windows probe exited with code %s; see %s" % (process.returncode, log_path))
     if re.search(r"buffer overflow detected|SIGABRT|SIGSEGV|access violation", text, re.I):
         fail("Windows probe emitted a native failure diagnostic; see %s" % log_path)
-    marker_file = install / "tc-field-array-pass.txt"
+    marker_name = ("tc-long-constant-runtime-pass.txt" if args.long_constant_probe
+                   else "tc-field-array-pass.txt")
+    marker_file = install / marker_name
     if not marker_file.is_file():
         fail("Windows probe did not create the field-array completion marker")
     marker_text = marker_file.read_text(encoding="utf-8", errors="replace")
-    for marker in REQUIRED_MARKERS:
+    required_markers = (("TC_LONG_CONSTANT_PROBE_COMPLETE",)
+                        if args.long_constant_probe else REQUIRED_MARKERS)
+    for marker in required_markers:
         if marker not in marker_text:
             fail("Windows probe marker file is missing %s" % marker)
 

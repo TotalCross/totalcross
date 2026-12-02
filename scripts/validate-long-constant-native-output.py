@@ -6,6 +6,7 @@
 """Validate native long-constant probe output against independent Python integers."""
 
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import struct
@@ -79,9 +80,18 @@ def load_output(path):
     return values
 
 
+def sha256(path):
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--log", required=True)
+    parser.add_argument("--sdk-jar", required=True)
     parser.add_argument("--expect", choices=("baseline", "candidate"), required=True)
     parser.add_argument("--output", required=True)
     args = parser.parse_args()
@@ -132,6 +142,8 @@ def main():
         "observedHistorical32768Bits": "0x40e0000000000000" if args.expect == "baseline" else None,
         "predictedBaselineMismatches": mismatches,
         "comparedValueCount": len(expected),
+        "sdkJarSha256": sha256(args.sdk_jar),
+        "probeLogSha256": sha256(args.log),
     }
     Path(args.output).write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(summary, sort_keys=True))

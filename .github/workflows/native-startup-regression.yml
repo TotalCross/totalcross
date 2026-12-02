@@ -22,9 +22,50 @@ jobs:
       native-startup-validation: true
     secrets: inherit
 
+  baseline-long-constant-sdk:
+    name: Build shared-baseline SDK for long-constant comparison
+    runs-on: ubuntu-22.04
+    steps:
+    - name: Checkout shared baseline source
+      uses: actions/checkout@v6
+      with:
+        ref: 6beef491f28c63aa364d3661dd5c37ccff01fb0d
+        path: validation/baseline-source
+
+    - name: Set up JDK 17
+      uses: actions/setup-java@v5
+      with:
+        distribution: temurin
+        java-version: 17
+
+    - name: Build baseline SDK
+      working-directory: validation/baseline-source/TotalCrossSDK
+      run: ./gradlew-agent dist -x test
+
+    - name: Record baseline SDK identity and package it
+      shell: bash
+      run: |
+        set -euo pipefail
+        sdk_root=validation/baseline-source/TotalCrossSDK
+        test -f "${sdk_root}/dist/totalcross-sdk.jar"
+        mkdir -p "${RUNNER_TEMP}/long-constant-baseline"
+        git -C validation/baseline-source rev-parse HEAD \
+          > "${RUNNER_TEMP}/long-constant-baseline/source-revision.txt"
+        sha256sum "${sdk_root}/dist/totalcross-sdk.jar" \
+          > "${RUNNER_TEMP}/long-constant-baseline/sdk-jar.sha256"
+        tar -czf "${RUNNER_TEMP}/long-constant-baseline/baseline-sdk.tar.gz" \
+          -C "${sdk_root}" dist etc
+
+    - name: Preserve baseline SDK artifact
+      uses: actions/upload-artifact@v7
+      with:
+        name: long-constant-baseline-sdk-${{ github.sha }}
+        path: ${{ runner.temp }}/long-constant-baseline
+        retention-days: 30
+
   windows-native-runtime:
     name: Windows Win32 deployed field-array probe
-    needs: canonical-native-build
+    needs: [canonical-native-build, baseline-long-constant-sdk]
     runs-on: windows-2022
     timeout-minutes: 30
     steps:
@@ -49,9 +90,19 @@ jobs:
         name: sdk-build
         path: validation/artifacts/sdk-build
 
+    - name: Download shared-baseline SDK artifact
+      uses: actions/download-artifact@v7
+      with:
+        name: long-constant-baseline-sdk-${{ github.sha }}
+        path: validation/artifacts/baseline-sdk
+
     - name: Extract SDK artifact
       shell: bash
       run: tar -xzf validation/artifacts/sdk-build/sdk-build.tar.gz -C validation/artifacts/sdk-build
+
+    - name: Extract shared-baseline SDK artifact
+      shell: bash
+      run: tar -xzf validation/artifacts/baseline-sdk/baseline-sdk.tar.gz -C validation/artifacts/baseline-sdk
 
     - name: Run deployed Windows Win32 field-array probe
       shell: bash
@@ -62,12 +113,47 @@ jobs:
           --java-source TotalCrossSDK/src/test/resources/native-startup/LinuxStartupProbe.java \
           --output "${RUNNER_TEMP}/native-startup-windows"
 
+    - name: Run Windows baseline long-constant probe
+      shell: bash
+      run: |
+        python scripts/validate-native-startup-windows.py \
+          --sdk-root validation/artifacts/baseline-sdk \
+          --native-root validation/artifacts/windows \
+          --java-source TotalCrossSDK/src/test/resources/long-constant-runtime/LongConstantNativeProbe.java \
+          --output "${RUNNER_TEMP}/long-constant-windows-baseline" \
+          --app-name LongConstantNativeProbe \
+          --long-constant-probe
+        python scripts/validate-long-constant-native-output.py \
+          --log "${RUNNER_TEMP}/long-constant-windows-baseline/normal.log" \
+          --sdk-jar validation/artifacts/baseline-sdk/dist/totalcross-sdk.jar \
+          --expect baseline \
+          --output "${RUNNER_TEMP}/long-constant-windows-baseline/long-constant-validation.json"
+
+    - name: Run Windows candidate long-constant probe
+      shell: bash
+      run: |
+        python scripts/validate-native-startup-windows.py \
+          --sdk-root validation/artifacts/sdk-build/build/TotalCross \
+          --native-root validation/artifacts/windows \
+          --java-source TotalCrossSDK/src/test/resources/long-constant-runtime/LongConstantNativeProbe.java \
+          --output "${RUNNER_TEMP}/long-constant-windows-candidate" \
+          --app-name LongConstantNativeProbe \
+          --long-constant-probe
+        python scripts/validate-long-constant-native-output.py \
+          --log "${RUNNER_TEMP}/long-constant-windows-candidate/normal.log" \
+          --sdk-jar validation/artifacts/sdk-build/build/TotalCross/dist/totalcross-sdk.jar \
+          --expect candidate \
+          --output "${RUNNER_TEMP}/long-constant-windows-candidate/long-constant-validation.json"
+
     - name: Preserve Windows runtime evidence
       if: always()
       uses: actions/upload-artifact@v7
       with:
         name: native-startup-windows-runtime-${{ github.sha }}
-        path: ${{ runner.temp }}/native-startup-windows
+        path: |
+          ${{ runner.temp }}/native-startup-windows
+          ${{ runner.temp }}/long-constant-windows-baseline
+          ${{ runner.temp }}/long-constant-windows-candidate
         if-no-files-found: warn
         retention-days: 30
 
@@ -126,7 +212,7 @@ jobs:
 
   linux-native-runtime:
     name: Linux x86_64 deployed startup and controls
-    needs: canonical-native-build
+    needs: [canonical-native-build, baseline-long-constant-sdk]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -157,6 +243,12 @@ jobs:
       with:
         name: sdk-build
         path: validation/artifacts/sdk-build
+
+    - name: Download shared-baseline SDK artifact
+      uses: actions/download-artifact@v7
+      with:
+        name: long-constant-baseline-sdk-${{ github.sha }}
+        path: validation/artifacts/baseline-sdk
 
     - name: Extract SDK artifact and inspect canonical compiler output
       shell: bash
@@ -191,6 +283,9 @@ jobs:
         print("canonical_binary_imports_realpath_chk=" + str("__realpath_chk" in undefined).lower())
         PY
 
+    - name: Extract shared-baseline SDK artifact
+      run: tar -xzf validation/artifacts/baseline-sdk/baseline-sdk.tar.gz -C validation/artifacts/baseline-sdk
+
     - name: Install Linux graphics runtime libraries
       run: sudo apt-get update && sudo apt-get install --yes libegl1 libgles2 libgl1-mesa-dri
 
@@ -219,18 +314,57 @@ jobs:
           --jpeg-fixture validation/performance-lab/investigations/7.3.0-functional/cases/image-ownership/fixtures/red-8x8.jpg \
           --output "${RUNNER_TEMP}/native-startup-linux"
 
+    - name: Run Linux baseline long-constant probe
+      run: |
+        python3 scripts/validate-native-startup-linux.py \
+          --sdk-root validation/artifacts/baseline-sdk \
+          --native-root validation/artifacts/linux-amd64 \
+          --investigation-root validation/performance-lab \
+          --java-source TotalCrossSDK/src/test/resources/long-constant-runtime/LongConstantNativeProbe.java \
+          --jpeg-fixture validation/performance-lab/investigations/7.3.0-functional/cases/image-ownership/fixtures/red-8x8.jpg \
+          --output "${RUNNER_TEMP}/long-constant-linux-baseline" \
+          --app-name LongConstantNativeProbe \
+          --long-constant-probe \
+          --skip-downstream-controls
+        python3 scripts/validate-long-constant-native-output.py \
+          --log "${RUNNER_TEMP}/long-constant-linux-baseline/normal-path.log" \
+          --sdk-jar validation/artifacts/baseline-sdk/dist/totalcross-sdk.jar \
+          --expect baseline \
+          --output "${RUNNER_TEMP}/long-constant-linux-baseline/long-constant-validation.json"
+
+    - name: Run Linux candidate long-constant probe
+      run: |
+        python3 scripts/validate-native-startup-linux.py \
+          --sdk-root validation/artifacts/sdk-build/build/TotalCross \
+          --native-root validation/artifacts/linux-amd64 \
+          --investigation-root validation/performance-lab \
+          --java-source TotalCrossSDK/src/test/resources/long-constant-runtime/LongConstantNativeProbe.java \
+          --jpeg-fixture validation/performance-lab/investigations/7.3.0-functional/cases/image-ownership/fixtures/red-8x8.jpg \
+          --output "${RUNNER_TEMP}/long-constant-linux-candidate" \
+          --app-name LongConstantNativeProbe \
+          --long-constant-probe \
+          --skip-downstream-controls
+        python3 scripts/validate-long-constant-native-output.py \
+          --log "${RUNNER_TEMP}/long-constant-linux-candidate/normal-path.log" \
+          --sdk-jar validation/artifacts/sdk-build/build/TotalCross/dist/totalcross-sdk.jar \
+          --expect candidate \
+          --output "${RUNNER_TEMP}/long-constant-linux-candidate/long-constant-validation.json"
+
     - name: Preserve Linux runtime evidence
       if: always()
       uses: actions/upload-artifact@v7
       with:
         name: native-startup-linux-runtime-${{ github.sha }}
-        path: ${{ runner.temp }}/native-startup-linux
+        path: |
+          ${{ runner.temp }}/native-startup-linux
+          ${{ runner.temp }}/long-constant-linux-baseline
+          ${{ runner.temp }}/long-constant-linux-candidate
         if-no-files-found: warn
         retention-days: 30
 
   macos-native-runtime:
     name: macOS ARM64 deployed startup smoke
-    needs: canonical-native-build
+    needs: [canonical-native-build, baseline-long-constant-sdk]
     runs-on: xcode-27
     timeout-minutes: 30
     steps:
@@ -255,8 +389,17 @@ jobs:
         name: sdk-build
         path: validation/artifacts/sdk-build
 
+    - name: Download shared-baseline SDK artifact
+      uses: actions/download-artifact@v7
+      with:
+        name: long-constant-baseline-sdk-${{ github.sha }}
+        path: validation/artifacts/baseline-sdk
+
     - name: Extract SDK artifact
       run: tar -xzf validation/artifacts/sdk-build/sdk-build.tar.gz -C validation/artifacts/sdk-build
+
+    - name: Extract shared-baseline SDK artifact
+      run: tar -xzf validation/artifacts/baseline-sdk/baseline-sdk.tar.gz -C validation/artifacts/baseline-sdk
 
     - name: Run deployed macOS startup and symlink smoke
       run: |
@@ -266,11 +409,44 @@ jobs:
           --java-source TotalCrossSDK/src/test/resources/native-startup/LinuxStartupProbe.java \
           --output "${RUNNER_TEMP}/native-startup-macos"
 
+    - name: Run macOS baseline long-constant probe
+      run: |
+        python3 scripts/validate-native-startup-macos.py \
+          --sdk-root validation/artifacts/baseline-sdk \
+          --native-root validation/artifacts/macos-arm64 \
+          --java-source TotalCrossSDK/src/test/resources/long-constant-runtime/LongConstantNativeProbe.java \
+          --output "${RUNNER_TEMP}/long-constant-macos-baseline" \
+          --app-name LongConstantNativeProbe \
+          --long-constant-probe
+        python3 scripts/validate-long-constant-native-output.py \
+          --log "${RUNNER_TEMP}/long-constant-macos-baseline/normal.log" \
+          --sdk-jar validation/artifacts/baseline-sdk/dist/totalcross-sdk.jar \
+          --expect baseline \
+          --output "${RUNNER_TEMP}/long-constant-macos-baseline/long-constant-validation.json"
+
+    - name: Run macOS candidate long-constant probe
+      run: |
+        python3 scripts/validate-native-startup-macos.py \
+          --sdk-root validation/artifacts/sdk-build/build/TotalCross \
+          --native-root validation/artifacts/macos-arm64 \
+          --java-source TotalCrossSDK/src/test/resources/long-constant-runtime/LongConstantNativeProbe.java \
+          --output "${RUNNER_TEMP}/long-constant-macos-candidate" \
+          --app-name LongConstantNativeProbe \
+          --long-constant-probe
+        python3 scripts/validate-long-constant-native-output.py \
+          --log "${RUNNER_TEMP}/long-constant-macos-candidate/normal.log" \
+          --sdk-jar validation/artifacts/sdk-build/build/TotalCross/dist/totalcross-sdk.jar \
+          --expect candidate \
+          --output "${RUNNER_TEMP}/long-constant-macos-candidate/long-constant-validation.json"
+
     - name: Preserve macOS runtime evidence
       if: always()
       uses: actions/upload-artifact@v7
       with:
         name: native-startup-macos-runtime-${{ github.sha }}
-        path: ${{ runner.temp }}/native-startup-macos
+        path: |
+          ${{ runner.temp }}/native-startup-macos
+          ${{ runner.temp }}/long-constant-macos-baseline
+          ${{ runner.temp }}/long-constant-macos-candidate
         if-no-files-found: warn
         retention-days: 30

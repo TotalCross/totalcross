@@ -52,7 +52,7 @@ def prepare_install(args):
     sys.path.insert(0, str(Path(args.investigation_root).resolve() / "tools"))
     harness = importlib.import_module("functional_validation_730")
     harness.STARTUP_SOURCE = Path(args.java_source).resolve()
-    harness.APP_NAMES["startup"] = APP_NAME
+    harness.APP_NAMES["startup"] = args.app_name
     prepared = Path(args.output).resolve() / "prepared"
     namespace = argparse.Namespace(
         kind="startup",
@@ -119,7 +119,8 @@ def scenario_installations(base, executable, output):
         yield name, install, launch_path, relative, path_length
 
 
-def run_case(name, install, launch_path, relative, path_length, output):
+def run_case(name, install, launch_path, relative, path_length, output,
+             long_constant_probe=False, skip_downstream_controls=False):
     environment = os.environ.copy()
     environment["LD_LIBRARY_PATH"] = str(install)
     environment.pop("LD_PRELOAD", None)
@@ -142,7 +143,9 @@ def run_case(name, install, launch_path, relative, path_length, output):
         fail("%s exited with code %s; see %s" % (name, process.returncode, log_path))
     if re.search(r"buffer overflow detected|SIGABRT|SIGSEGV|Segmentation fault", text, re.I):
         fail("%s emitted an abort or buffer-overflow diagnostic; see %s" % (name, log_path))
-    for marker in REQUIRED_STARTUP_MARKERS:
+    required_markers = (("TC_STARTUP_MARKER", "TC_LONG_CONSTANT_PROBE_COMPLETE")
+                        if long_constant_probe else REQUIRED_STARTUP_MARKERS)
+    for marker in required_markers:
         if marker not in text:
             fail("%s is missing %s; see %s" % (name, marker, log_path))
 
@@ -160,7 +163,7 @@ def run_case(name, install, launch_path, relative, path_length, output):
     if os.path.realpath(vm_path) != expected_directory:
         fail("%s discovered vmPath=%r, expected %r" % (name, vm_path, expected_directory))
 
-    controls_expected = True
+    controls_expected = not skip_downstream_controls
     if controls_expected:
         for marker in REQUIRED_CONTROL_MARKERS:
             if marker not in text:
@@ -188,12 +191,16 @@ def main():
     parser.add_argument("--java-source", required=True)
     parser.add_argument("--jpeg-fixture", required=True)
     parser.add_argument("--output", required=True)
+    parser.add_argument("--app-name", default=APP_NAME)
+    parser.add_argument("--long-constant-probe", action="store_true")
+    parser.add_argument("--skip-downstream-controls", action="store_true")
     args = parser.parse_args()
 
     output = Path(args.output).resolve()
     output.mkdir(parents=True, exist_ok=True)
     install, executable, native_lib, native_launcher = prepare_install(args)
-    results = [run_case(*case, output) for case in
+    results = [run_case(*case, output, args.long_constant_probe,
+                        args.skip_downstream_controls) for case in
                scenario_installations(install, executable, output)]
     summary = {
         "status": "passed",
