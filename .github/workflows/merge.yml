@@ -6,19 +6,25 @@
 name: Merge flow
 on:
   workflow_dispatch:
+    inputs:
+      field-array-validation:
+        description: Run focused native field-array validation on supported desktop targets
+        required: false
+        type: boolean
+        default: false
   push:
     branches: [ master ]
   pull_request:
 
 jobs:
   build:
-    if: ${{ github.event_name != 'workflow_dispatch' }}
+    if: ${{ !inputs.field-array-validation }}
     uses: ./.github/workflows/build.yml
     with:
       selective: ${{ github.event_name == 'pull_request' }}
     secrets: inherit
 
   native-startup-regression:
-    if: ${{ github.event_name == 'workflow_dispatch' }}
+    if: ${{ inputs.field-array-validation }}
     uses: ./.github/workflows/native-startup-regression.yml
     secrets: inherit
