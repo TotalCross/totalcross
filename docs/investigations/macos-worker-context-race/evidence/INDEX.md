@@ -40,6 +40,7 @@ comparison because their product revisions differ.
 | [47044085809](https://github.com/TotalCross/totalcross/actions/runs/47044085809) | A; S6/S7 x1; completed | Native and SDK provenance match A. S1–S5 pass; S6 exits 0 with a 17-byte file; S7 is observational. Runtime output artifact `15688489308`. |
 | [47044527727](https://github.com/TotalCross/totalcross/actions/runs/47044527727) | B; S6/S7 x30; completed | Native and SDK provenance match B. 64/65 observations pass; S7 attempt 26 returns `-11` at 0.821 s before worker-ready. Runtime output artifact `15689377910`. |
 | [47044545244](https://github.com/TotalCross/totalcross/actions/runs/47044545244) | C; S6/S7 x30; completed | Native and SDK provenance match C. 64/65 observations pass; S7 attempt 19 returns `-11` at 0.873 s before worker-ready. Runtime output artifact `15688879672`. |
+| [47046464198](https://github.com/TotalCross/totalcross/actions/runs/47046464198) | B; optimized symbols + one LLDB replay; completed | S1-S5 passed; S6/S7 passed 30/30. The LLDB replay completed the worker lifecycle and exited 0 without a stop reason, stack, or register capture. macOS artifact `15691325147`; runtime output artifact `15690069061`. |
 
 ### Matched Release Results
 
@@ -59,6 +60,23 @@ Downloaded runner outputs are under `/tmp/macos-worker-context-race/run-a/`,
 `run-b/`, and `run-c-m1/`. The B crash record is
 `run-b/macos-worker-context-B/m1-matrix/S7/26/process.json`; C is
 `run-c-m1/macos-worker-context-C/m1-matrix/S7/19/process.json`.
+
+The optimized B diagnostic build under
+`/tmp/macos-worker-context-race/b-symbol-build/` identifies exact B source
+commit/tree in `build-provenance.json`. VM UUID
+`443DF2D4-5105-3B85-8748-EC2BEE6F03F3` matches its dSYM; Launcher UUID
+`471988F9-7126-381D-A9BA-62D81BC67E05` matches its dSYM. VM SHA-256 is
+`a97ba6a78e42fae8b7d67cba1e19133c9bb3b9414f5b0247829fcb9dd3658da5`; Launcher
+SHA-256 is `f13cb6607115d6f4852976e867ad81c1fdb01de9e8bf90263599ac14e3954ffc`.
+
+The runtime output's `lldb-capture.json` initially mislabeled the replay as
+`captured-fault`: the parser matched LLDB's `process handle SIGBUS/SIGSEGV`
+configuration table. The raw log shows normal application completion, including
+`TC_WORKER_READY`, `TC_WORKER_WRITE_COMPLETE`, and `TC_FINALIZER_RAN`, followed
+by process exit 0. It contains no LLDB process stop reason, fault address,
+backtrace, or register dump. A correction now classifies only actual process
+stop reasons and the manual path requests five bounded replays; that revised
+path has not yet been run on hosted macOS.
 
 The canonical C Release build artifact under
 `/tmp/macos-worker-context-race/c-artifacts/macos/` has:

@@ -41,12 +41,18 @@ when a controlled comparison and causal evidence support it.
   build or execution. The corrected matched A/B/C matrix is complete: A passed
   S1-S5 and produced an observational S6 incomplete-write result; B and C
   passed S1-S6 and each reproduced one pre-readiness SIGSEGV in 30 S7 attempts.
-- [ ] M2/M3: capture a matching native stack with the opt-in optimized `-g`,
-  dSYM and bounded LLDB path; compare source-specific lifecycle behavior.
-- [ ] M4/M5: implement only if cause is established; validate the uncorrected
-  and corrected source with matching scenarios.
-- [ ] M6: finish classifications, recommendations, documentation, commit, push,
-  and remote-head verification.
+- [x] (2026-12-03T06:00Z) Pushed the optimized `-g`/dSYM build and bounded LLDB
+  capture path. Run `47046464198` completed with matching VM and Launcher UUIDs,
+  30/30 S6 and 30/30 S7, but its one LLDB replay exited normally without a fault
+  stop reason. Corrected the false-positive parser and added five-replay support;
+  that route still needs a hosted run.
+- [ ] M2/M3: obtain a matching native stack and establish causal ordering. No
+  production change is supported by the current observations.
+- [ ] M4/M5: conditional on causal evidence; no production correction was made.
+- [x] (2026-12-03T06:12Z) M6: classified the available observations and
+  published an actionable follow-up recommendation. Report and evidence index
+  record the unresolved fault, parser correction, skipped hosted rerun, and
+  readiness limits.
 
 Budget reset after the task correction at 2026-12-03T04:52:19Z; stop new
 experiments by 06:12:19Z and reserve the final ten minutes for closeout. The
@@ -182,9 +188,11 @@ a duplicate.
 
 ## Outcomes & Retrospective
 
-Investigation is in progress. No root cause is confirmed and no production
-correction is proposed. See `FINDINGS.md`, `TEST-MATRIX.md`, and
-`evidence/INDEX.md` for current evidence.
+This execution closes with the cause unresolved and no production correction
+proposed. The required follow-up is a hosted run of the corrected five-replay
+LLDB path, then comparison of any captured pre-readiness fault with the A/B
+thread lifecycle changes. See `FINAL-REPORT.md`, `FINDINGS.md`, `TEST-MATRIX.md`,
+and `evidence/INDEX.md` for results and recommendations.
 
 ## Revision Note
 

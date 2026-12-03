@@ -47,6 +47,24 @@ SPDX-License-Identifier: LGPL-2.1-only
    but no `TC_WORKER_READY`; both saved file prefixes are 17 bytes. Neither
    artifact contains `.ips` or `.crash`, and the native fault has no stack yet.
    Each run passed all S1–S6 attempts and 29 other S7 attempts.
+10. In S7, `ShutdownWorker` and `AdmissionRaceWorker` start before the main
+    thread prints `TC_WORKER_READY`. The probe requests exit only after that
+    barrier. The B/C crashes have no `TC_WORKER_READY` or exit-request markers,
+    so these observations occurred before the probe requested shutdown. This
+    is an inference from the probe's ordering; it does not identify the fault.
+11. The implicated POSIX lifecycle files are identical between B and C. A to B
+    changes `startup.c`, `context.c`, `tcthread.c`, `tcthread.h`, and
+    `posix/tcthread_c.h` (320 insertions, 67 deletions); B to C has no diff in
+    those files. The shared change is a candidate area, not causal evidence.
+12. Symbol-enabled B diagnostic run `47046464198` passed S1-S5, all 30 S6
+    attempts, and all 30 S7 attempts. Its LLDB replay printed the worker-ready,
+    shutdown, write-complete and finalizer markers, then the application exited
+    with status 0.
+    No stop reason, fault address, thread stacks or register dump were captured.
+13. The LLDB JSON initially said `captured-fault` because its parser matched
+    `SIGBUS` and `SIGSEGV` in LLDB's signal-configuration table. The raw log
+    shows a normal application exit. The parser now requires an actual LLDB
+    process stop reason. The five-replay hosted path has not yet been exercised.
 
 ## Source Comparison
 
@@ -76,5 +94,6 @@ established yet.
 
 ## Causal Status
 
-No failure has a captured native stack. No hypothesis is confirmed. Do not
-classify any run as proof that the race is absent.
+No failure has a captured native stack. The single symbolized B replay did not
+reproduce the fault; this does not establish that the race is absent. No
+hypothesis is confirmed and no production change is justified.

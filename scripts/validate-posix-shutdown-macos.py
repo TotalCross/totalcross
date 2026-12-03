@@ -390,18 +390,26 @@ def run_exit_mode_case(install, mode, environment, output, variant="C"):
     }
 
 
-def run_lldb_capture_case(install, environment, output):
-    """Run one bounded admission-race diagnostic under LLDB."""
+def parse_lldb_faults(text):
+    """Return native faults reported as LLDB process stop reasons."""
+    signals = sorted(set(re.findall(
+        r"stop reason\s*=\s*signal\s+(SIGBUS|SIGSEGV)", text)))
+    bad_access = "stop reason = EXC_BAD_ACCESS" in text
+    addresses = re.findall(
+        r"stop reason\s*=\s*EXC_BAD_ACCESS[^\n]*address[= ](0x[0-9a-fA-F]+)",
+        text,
+    )
+    return signals, bad_access, sorted(set(addresses))
+
+
+def run_lldb_capture_case(install, environment, output, repetitions=1):
+    """Run bounded admission-race diagnostics under LLDB."""
     install = Path(install)
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
-    marker = install / "native-shutdown-admission-race"
-    marker.write_text("race\n", encoding="utf-8")
-    log_path = output / "lldb-admission-race.log"
     register_dump = Path(__file__).with_name("dump-lldb-thread-registers.py").resolve()
     lldb = shutil.which("lldb")
     if not lldb:
-        marker.unlink(missing_ok=True)
         fail("LLDB is unavailable on the hosted macOS runner")
     command = [
         lldb, "--batch", "--no-lldbinit",
@@ -416,47 +424,68 @@ def run_lldb_capture_case(install, environment, output):
         "-o", "process kill",
         "--", str(install / APP_NAME),
     ]
-    started = time.monotonic()
+    attempts = []
+    all_signals = set()
+    all_addresses = set()
     timed_out = False
-    return_code = None
-    try:
-        with log_path.open("w", encoding="utf-8") as log:
-            process = subprocess.Popen(
-                command, cwd=str(install), env=environment,
-                stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
-            try:
-                return_code = process.wait(timeout=90)
-            except subprocess.TimeoutExpired:
-                timed_out = True
+    for attempt in range(1, repetitions + 1):
+        marker = install / "native-shutdown-admission-race"
+        marker.write_text("race\n", encoding="utf-8")
+        log_path = output / ("lldb-admission-race-%02d.log" % attempt)
+        started = time.monotonic()
+        return_code = None
+        attempt_timed_out = False
+        try:
+            with log_path.open("w", encoding="utf-8") as log:
+                process = subprocess.Popen(
+                    command, cwd=str(install), env=environment,
+                    stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
                 try:
-                    os.killpg(process.pid, signal.SIGTERM)
-                    return_code = process.wait(timeout=5)
-                except (ProcessLookupError, subprocess.TimeoutExpired):
+                    return_code = process.wait(timeout=25)
+                except subprocess.TimeoutExpired:
+                    attempt_timed_out = True
+                    timed_out = True
                     try:
-                        os.killpg(process.pid, signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
-                    return_code = process.wait()
-    finally:
-        marker.unlink(missing_ok=True)
-    elapsed = time.monotonic() - started
-    text = log_path.read_text(encoding="utf-8", errors="replace")
-    signals = sorted({
-        signal_name or "EXC_BAD_ACCESS"
-        for signal_name in re.findall(
-            r"(?:signal )?(SIGBUS|SIGSEGV)|EXC_BAD_ACCESS", text)
-    })
-    addresses = re.findall(r"address[= ](0x[0-9a-fA-F]+)", text)
+                        os.killpg(process.pid, signal.SIGTERM)
+                        return_code = process.wait(timeout=5)
+                    except (ProcessLookupError, subprocess.TimeoutExpired):
+                        try:
+                            os.killpg(process.pid, signal.SIGKILL)
+                        except ProcessLookupError:
+                            pass
+                        return_code = process.wait()
+        finally:
+            marker.unlink(missing_ok=True)
+        elapsed = time.monotonic() - started
+        text = log_path.read_text(encoding="utf-8", errors="replace")
+        signals, bad_access, addresses = parse_lldb_faults(text)
+        all_signals.update(signals)
+        all_addresses.update(addresses)
+        attempts.append({
+            "attempt": attempt,
+            "status": "timed-out" if attempt_timed_out else
+                      ("captured-fault" if signals or bad_access else
+                       "completed-without-fault"),
+            "lldbExitCode": return_code,
+            "elapsedSeconds": round(elapsed, 3),
+            "signals": signals + (["EXC_BAD_ACCESS"] if bad_access else []),
+            "faultAddresses": addresses,
+            "log": str(log_path),
+        })
+        if attempts[-1]["status"] == "captured-fault":
+            break
     result = {
         "case": "lldb-admission-race",
-        "status": "timed-out" if timed_out else
-                  ("captured-fault" if signals or "EXC_BAD_ACCESS" in text else
-                   "completed-without-fault"),
-        "lldbExitCode": return_code,
-        "elapsedSeconds": round(elapsed, 3),
-        "signals": signals,
-        "faultAddresses": sorted(set(addresses)),
-        "log": str(log_path),
+        "status": "captured-fault" if all_signals or any(
+            "EXC_BAD_ACCESS" in item["signals"] for item in attempts) else
+                  ("timed-out" if timed_out else "completed-without-fault"),
+        "repetitionsRequested": repetitions,
+        "attemptsCompleted": len(attempts),
+        "attempts": attempts,
+        "signals": sorted(all_signals | ({"EXC_BAD_ACCESS"} if any(
+            "EXC_BAD_ACCESS" in item["signals"] for item in attempts) else set())),
+        "faultAddresses": sorted(all_addresses),
+        "log": attempts[-1]["log"] if attempts else None,
         "registerDumpScript": str(register_dump),
     }
     (output / "lldb-capture.json").write_text(json.dumps(result, indent=2) + "\n")
@@ -649,7 +678,10 @@ def main():
     parser.add_argument("--m1-matrix", action="store_true",
                         help="run natural scenarios S1-S5, concurrent exit S6, and admission race S7")
     parser.add_argument("--lldb-capture", action="store_true",
-                        help="run one bounded admission-race attempt under LLDB")
+                        help="run bounded admission-race attempts under LLDB")
+    parser.add_argument("--lldb-repetitions", type=int, default=1,
+                        choices=range(1, 11), metavar="1..10",
+                        help="number of bounded LLDB attempts (default: 1)")
     parser.add_argument("--variant", choices=("A", "B", "C"), default="C")
     args = parser.parse_args()
 
@@ -758,7 +790,8 @@ def main():
         )
         if args.lldb_capture:
             matrix_summary["lldbCapture"] = run_lldb_capture_case(
-                install, runtime_environment, output / "lldb-capture")
+                install, runtime_environment, output / "lldb-capture",
+                repetitions=args.lldb_repetitions)
         matrix_summary["identities"] = {
             "sourceRevision": os.environ.get("TC_INVESTIGATION_SOURCE_REVISION"),
             "nativeLibrarySha256": sha256(runtime_source),

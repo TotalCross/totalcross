@@ -7,7 +7,7 @@ SPDX-License-Identifier: LGPL-2.1-only
 
 ## Current State
 
-- Active milestone: M2/M3 — native fault capture and causal comparison.
+- Active milestone: M2/M3 — native fault capture attempted; cause unresolved.
 - Worktree: `/Users/flsobral/.codex/worktrees/macos-worker-context-race`.
 - Branch: `investigation/macos-worker-context-race`.
 - Starting source: `b492090f23d7755f9a92b9268207ed6c591dd284`, tree
@@ -26,9 +26,13 @@ SPDX-License-Identifier: LGPL-2.1-only
   passed S1-S6 and 29/30 S7 admission-race attempts, then reproduced a pre-
   readiness SIGSEGV on S7. A's S6 exit returned 0 with a 17-byte worker file;
   A is observational because it has no B/C drain contract.
-- B/C failure artifacts contain no `.ips` or `.crash`; no native stack was
-  captured. The opt-in Release-optimized `-g`/dSYM build and one-shot LLDB
-  capture path are implemented locally but not yet committed or dispatched.
+- B/C M1 failure artifacts contain no `.ips` or `.crash`. The optimized
+  symbolized B run `47046464198` completed with S6 and S7 passing 30/30 each.
+  Its single LLDB replay also completed all worker markers and exited normally;
+  it did not stop on a native fault or produce stacks/registers. The first
+  parser mislabeled the signal-configuration table as a fault. The branch now
+  requires a process stop reason and requests five bounded LLDB replays, but
+  that updated path was not run on hosted macOS.
 - Time budget reset after the task correction: started 2026-12-03T04:52:19Z;
   stop experiments by 06:12:19Z; hard limit 06:22:19Z.
 
@@ -60,18 +64,23 @@ SPDX-License-Identifier: LGPL-2.1-only
   (`-11`, 0.821 s); C failed S7 attempt 19 (`-11`, 0.873 s). Both raw logs
   contain only the path/startup markers before the crash; neither has a retained
   native report. Exact identities are in `evidence/INDEX.md`.
+- S7 starts `ShutdownWorker` and `AdmissionRaceWorker` before the readiness
+  marker; the probe requests exit after that barrier. With no readiness or exit
+  markers, B/C faults occurred before the probe requested shutdown. The POSIX
+  lifecycle source changed A→B and is identical B→C, but remains only a
+  candidate area pending symbolized evidence.
 - The original M1 runner labeled A's S6 missing drain marker as an assertion
   failure. Its raw process record is intact; the local runner now records A S6
   observationally and preserves the startup markers on early crashes.
 
 ## Next Actions
 
-1. Validate and push the M2 optimized symbol/dSYM and bounded LLDB capture path.
-2. Run the B S7 capture on hosted macOS ARM64, preserving the ordinary Release
-   matrix as control; inspect signal, fault address, all thread stacks/registers,
-   images, and exact UUID matches.
-3. Compare the captured native location with C and the A/B lifecycle changes.
-   Make no production change without causal ordering evidence.
+1. Keep the fault classified as unlocalized. The symbolized replay did not
+   reproduce it, and its successful completion is not proof of absence.
+2. No production correction is justified. The remaining causal comparison and
+   repeated LLDB capture require a follow-up hosted run.
+3. Complete final report, commit and push the evidence update, then verify the
+   investigation branch head.
 
 ## Resume Protocol
 

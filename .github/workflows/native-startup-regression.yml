@@ -22,7 +22,7 @@ on:
         type: boolean
         default: false
       native-startup-lldb-capture:
-        description: Run one bounded macOS admission-race diagnostic under LLDB
+        description: Run bounded macOS admission-race diagnostics under LLDB
         required: false
         type: boolean
         default: false
@@ -442,7 +442,7 @@ jobs:
       run: |
         LLDB_CAPTURE_ARGS=()
         if [ "${{ inputs.native-startup-lldb-capture }}" = "true" ]; then
-          LLDB_CAPTURE_ARGS+=(--lldb-capture)
+          LLDB_CAPTURE_ARGS+=(--lldb-capture --lldb-repetitions 5)
         fi
         python3 scripts/validate-posix-shutdown-macos.py \
           --sdk-root validation/artifacts/sdk-build/build/TotalCross \

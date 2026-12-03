@@ -31,6 +31,13 @@ Historical observations are separate from this matched matrix: C had a 19th
 concurrent-exit attempt with status -11; the instrumented POSIX run passed 30
 concurrent-exit and 30 admission-race attempts. See `evidence/INDEX.md`.
 
+The optimized B diagnostic run `47046464198` passed S1-S5 and all 30 S6/S7
+attempts. Its single LLDB replay reached every shutdown marker and exited 0,
+without a native stop reason or stack. The original JSON parser incorrectly
+classified LLDB's signal-configuration table as a crash. The parser now
+requires an actual process stop reason and the manual route requests five
+bounded replays; that revised route has not run on hosted macOS yet.
+
 Before each assertion, record child exit status, wall time, timeout state,
 ordered markers, output bytes, and SQLite integrity. Missing readiness markers
 must be retained as a pre-readiness failure; do not assert a shutdown contract
@@ -40,11 +47,14 @@ the app to exit.
 Run A `47044085809` used one S6 and one S7 attempt; B `47044527727` and C
 `47044545244` used 30 each. The first A runner record incorrectly applied the
 B/C drain assertion to S6; the raw status, markers and 17-byte output are
-retained and classified here as an observation. The shared probe source is compiled once per hosted job against the SDK built
-from the selected product revision; the deployed VM and Launcher come from the
-same canonical build. Build provenance must match the exact selected A/B/C
-commit for both SDK and native artifacts. S1–S5 each run once, followed by the
+retained and classified here as an observation. The shared probe source is
+compiled once per hosted job against the SDK built from the selected product
+revision; the deployed VM and Launcher come from the same canonical build.
+Build provenance must match the exact selected A/B/C commit for both SDK and
+native artifacts. S1–S5 each run once, followed by the
 requested S6/S7 repetitions. S7 on A records behavior without enforcing the
 closed-admission contract. B and C each crashed before `TC_WORKER_READY` in one
-S7 attempt; neither run retained a `.ips` or `.crash`, so the native fault is
-still unsymbolized. Exact run and artifact identities are in `evidence/INDEX.md`.
+S7 attempt; because exit is requested only after that barrier, these crashes
+occurred before requested shutdown. Neither run retained a `.ips` or `.crash`,
+so the native fault is still unsymbolized. Exact run and artifact identities
+are in `evidence/INDEX.md`.
