@@ -1,0 +1,36 @@
+<!--
+Copyright (C) 2026 Amalgam Solucoes em TI Ltda
+
+SPDX-License-Identifier: LGPL-2.1-only
+-->
+# Evidence Index
+
+Full logs and downloaded archives remain outside Git under
+`/tmp/macos-worker-context-race/`. Add one compact row per material run; retain
+crash reports, relevant stdout/stderr, hashes, and identity metadata.
+
+## Source Identities
+
+| Config | Revision | Tree | Role |
+|---|---|---|---|
+| A | `6beef491f28c63aa364d3661dd5c37ccff01fb0d` | `9ddcd0275dad076260e3a60169ab1da870351252` | Original master |
+| B | `e152abe8bd8c0f76d013b7372e1551a8456421ac` | `5770da7ebffb29c4bbbf24eb2555869f65e00cbd` | A plus POSIX product correction only |
+| C | `b492090f23d7755f9a92b9268207ed6c591dd284` | `2090674b5b500ae3118d61b0ef15872e6521ca0b` | Clean integrated PR #587 |
+
+## Historical Hosted Runs
+
+| Run / job | Revision/config | Result | Artifact identity |
+|---|---|---|---|
+| [46960540614](https://github.com/TotalCross/totalcross/actions/runs/46960540614), job `143749283374` | PR #583 probe `50e8df2629272e7a899b27447a692aeb550a91ee` | Admission race missing expected markers; cause unknown | Artifact `15647378611`, ZIP SHA-256 `3dd6482517719964aa9a3881610a9b36b0f262739442fc7b68b8e1908e42e260` |
+| [46938777509](https://github.com/TotalCross/totalcross/actions/runs/46938777509), job `143669062865` | Earlier PR #583 concurrent exit | Exit `-10` before worker ready | Artifact `15639371245`, ZIP SHA-256 `6bd8a6f9ae88fbd96bc778264d10de94c44841b896f0c60284c51c1dd2d8b075` |
+| [47024539632](https://github.com/TotalCross/totalcross/actions/runs/47024539632), job `143975307879` | C, uninstrumented | Attempt 19 SIGSEGV `-11` at 1.023 s before worker ready | POSIX macOS artifact `15679699218`, ZIP digest `8ac90d427a45979758d626ca39f91379e1e0ea5c69f367ac47d29fc548477f89` |
+| [47024554679](https://github.com/TotalCross/totalcross/actions/runs/47024554679), job `143975392320` | POSIX PR #583 head `16e093957631a9b5791cf42e59ba8e390d40f970`, instrumented | Concurrent exit 30/30 and admission race 30/30 pass | POSIX macOS artifact `15681685952`, ZIP digest `d2ccb4c5de99001d38bf98e76c584ea8da96f698c987afb2c3de24fe85c12b0e` |
+
+The C native workflow also built Linux x86_64 and Windows Win32 and passed their
+deployed controls. The uninstrumented/instrumented runs are not a matched
+comparison because their product revisions differ.
+
+## Current Investigation
+
+No matched A/B/C run has been recorded yet. See `TEST-MATRIX.md` for pending
+scenarios and `CHECKPOINT.md` for the next action.
