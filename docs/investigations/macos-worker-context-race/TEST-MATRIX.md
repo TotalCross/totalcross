@@ -19,13 +19,13 @@ Configurations:
 
 | Scenario | A | B | C | Assertion boundary |
 |---|---|---|---|---|
-| S1 rapid create/natural completion | NOT_RUN | NOT_RUN | NOT_RUN | All workers complete before exit |
-| S2 nested create/natural completion | NOT_RUN | NOT_RUN | NOT_RUN | All nested workers complete before exit |
-| S3 create plus GC/allocation pressure | NOT_RUN | NOT_RUN | NOT_RUN | Workers complete; no collection/lifetime fault |
-| S4 create plus file/SQLite operations | NOT_RUN | NOT_RUN | NOT_RUN | Exact file and committed database state before exit |
-| S5 combined create, nesting, GC and I/O | NOT_RUN | NOT_RUN | NOT_RUN | All workers complete; persistence checked |
-| S6 concurrent exit requests | NOT_RUN | NOT_RUN | NOT_RUN | Record request ordering and actual process status |
-| S7 admission racing with shutdown | NOT_RUN | NOT_RUN | NOT_RUN | A is not required to implement B/C admission semantics |
+| S1 rapid create/natural completion | PASS | PASS | PASS | All workers complete before exit |
+| S2 nested create/natural completion | PASS | PASS | PASS | All nested workers complete before exit |
+| S3 create plus GC/allocation pressure | PASS | PASS | PASS | Workers complete; no collection/lifetime fault |
+| S4 create plus file/SQLite operations | PASS | PASS | PASS | Exact file and committed database state before exit |
+| S5 combined create, nesting, GC and I/O | PASS | PASS | PASS | All workers complete; persistence checked |
+| S6 concurrent exit requests | OBSERVED: exit 0, 17-byte file | PASS 30/30 | PASS 30/30 | A is observational without B/C's drain contract |
+| S7 admission racing with shutdown | OBSERVED, no contract | FAIL: 29/30; one `-11` at attempt 26 | FAIL: 29/30; one `-11` at attempt 19 | A is not required to implement B/C admission semantics |
 
 Historical observations are separate from this matched matrix: C had a 19th
 concurrent-exit attempt with status -11; the instrumented POSIX run passed 30
@@ -37,10 +37,14 @@ must be retained as a pre-readiness failure; do not assert a shutdown contract
 that was never reached. For S1–S5, wait for natural completion before asking
 the app to exit.
 
-The shared probe source is compiled once per hosted job against the SDK built
+Run A `47044085809` used one S6 and one S7 attempt; B `47044527727` and C
+`47044545244` used 30 each. The first A runner record incorrectly applied the
+B/C drain assertion to S6; the raw status, markers and 17-byte output are
+retained and classified here as an observation. The shared probe source is compiled once per hosted job against the SDK built
 from the selected product revision; the deployed VM and Launcher come from the
 same canonical build. Build provenance must match the exact selected A/B/C
 commit for both SDK and native artifacts. S1–S5 each run once, followed by the
 requested S6/S7 repetitions. S7 on A records behavior without enforcing the
-closed-admission contract. All rows remain `NOT_RUN` until the hosted results
-and their artifact identities are reviewed.
+closed-admission contract. B and C each crashed before `TC_WORKER_READY` in one
+S7 attempt; neither run retained a `.ips` or `.crash`, so the native fault is
+still unsymbolized. Exact run and artifact identities are in `evidence/INDEX.md`.

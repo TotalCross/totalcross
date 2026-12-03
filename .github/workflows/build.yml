@@ -23,6 +23,11 @@ on:
         required: false
         type: boolean
         default: false
+      native-startup-symbols:
+        description: Keep Release-optimized macOS symbols and create matching dSYMs
+        required: false
+        type: boolean
+        default: false
       source-ref:
         description: Build from this commit instead of the calling workflow revision
         required: false
@@ -713,21 +718,48 @@ jobs:
 
     - name: Build VM & Launcher
       run: |
+        CMAKE_SYMBOL_ARGS=()
         if [ "${{ inputs.native-startup-validation }}" = "true" ]; then
           CMAKE_STARTUP_TEST_ARGS="-DTC_BUILD_NATIVE_STARTUP_TEST=ON"
         else
           CMAKE_STARTUP_TEST_ARGS=""
         fi
+        if [ "${{ inputs.native-startup-symbols }}" = "true" ]; then
+          CMAKE_SYMBOL_ARGS+=("-DCMAKE_C_FLAGS_RELEASE=-O3 -DNDEBUG -g")
+          CMAKE_SYMBOL_ARGS+=("-DCMAKE_CXX_FLAGS_RELEASE=-O3 -DNDEBUG -g")
+        fi
         cmake -S TotalCrossVM -B build \
           -DCMAKE_BUILD_TYPE=Release \
           -DCMAKE_OSX_ARCHITECTURES=arm64 \
           ${CMAKE_STARTUP_TEST_ARGS} \
+          "${CMAKE_SYMBOL_ARGS[@]}" \
           -G Ninja
         if [ "${{ inputs.native-startup-validation }}" = "true" ]; then
           cmake --build build --target tcvm Launcher copy_resolved_path_native_test --parallel
           ctest --test-dir build --output-on-failure -R '^copy-resolved-path-'
         else
           cmake --build build --target tcvm Launcher --parallel
+        fi
+        if [ "${{ inputs.native-startup-symbols }}" = "true" ]; then
+          dsymutil build/libtcvm.dylib -o build/libtcvm.dylib.dSYM
+          dsymutil build/Launcher -o build/Launcher.dSYM
+          runtime_uuid=$(dwarfdump --uuid build/libtcvm.dylib | awk '{print $2}')
+          runtime_dsym_uuid=$(dwarfdump --uuid \
+            build/libtcvm.dylib.dSYM/Contents/Resources/DWARF/libtcvm.dylib \
+            | awk '{print $2}')
+          launcher_uuid=$(dwarfdump --uuid build/Launcher | awk '{print $2}')
+          launcher_dsym_uuid=$(dwarfdump --uuid \
+            build/Launcher.dSYM/Contents/Resources/DWARF/Launcher \
+            | awk '{print $2}')
+          if [ "$runtime_uuid" != "$runtime_dsym_uuid" ] \
+            || [ "$launcher_uuid" != "$launcher_dsym_uuid" ]; then
+            echo "Mach-O and dSYM UUIDs do not match" >&2
+            exit 1
+          fi
+          dwarfdump --uuid build/libtcvm.dylib build/Launcher \
+            build/libtcvm.dylib.dSYM/Contents/Resources/DWARF/libtcvm.dylib \
+            build/Launcher.dSYM/Contents/Resources/DWARF/Launcher \
+            | tee build/symbol-identities.txt
         fi
 
     - name: Upload macOS ARM64 build artifacts
@@ -737,6 +769,9 @@ jobs:
         path: |
           build/libtcvm.dylib
           build/Launcher
+          build/libtcvm.dylib.dSYM
+          build/Launcher.dSYM
+          build/symbol-identities.txt
           build-provenance.json
 
   build-sdk:

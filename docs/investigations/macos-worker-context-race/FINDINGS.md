@@ -30,6 +30,23 @@ SPDX-License-Identifier: LGPL-2.1-only
    The matching canonical C Release dylib has UUID
    `7B6D70BD-5507-3877-BE33-64AAE92CDE27` but no DWARF entries. M2 therefore
    requires a symbol-enabled, still-optimized build and fresh failure capture.
+7. The first hosted matrix dispatches failed while evaluating reusable-workflow
+   inputs: the caller sent numeric repetition values where the reusable inputs
+   were resolved as strings. GitHub annotations named `merge.yml` lines 54–55
+   and reported `Unexpected value '30'`. They produced no native builds or
+   runtime observations. Commit `7153a03ee` formats the values as strings.
+8. Corrected A run `47044085809` passed S1–S5. Its S6 process returned 0 after
+   1.340 s, logged `TC_ON_EXIT_RELEASE_SENT`, but did not log
+   `TC_WORKER_WRITE_COMPLETE`; the retained worker file was 17 bytes. The
+   runner's initial `observed-failure` label came from applying the B/C drain
+   assertion to baseline A. Treat this as an observation of A's pre-fix exit
+   behavior, not as a native crash.
+9. B run `47044527727` reproduced SIGSEGV-compatible status `-11` on S7 attempt
+   26 of 30 in 0.821 s. C run `47044545244` reproduced it on attempt 19 of 30
+   in 0.873 s. Each raw log contains `TC_PATH_MARKER` and `TC_STARTUP_MARKER`,
+   but no `TC_WORKER_READY`; both saved file prefixes are 17 bytes. Neither
+   artifact contains `.ips` or `.crash`, and the native fault has no stack yet.
+   Each run passed all S1–S6 attempts and 29 other S7 attempts.
 
 ## Source Comparison
 

@@ -16,6 +16,16 @@ on:
         required: false
         type: boolean
         default: false
+      native-startup-symbols:
+        description: Keep Release-optimized macOS symbols and create matching dSYMs
+        required: false
+        type: boolean
+        default: false
+      native-startup-lldb-capture:
+        description: Run one bounded macOS admission-race diagnostic under LLDB
+        required: false
+        type: boolean
+        default: false
       concurrent-exit-repetitions:
         description: S6 attempts to execute on the hosted macOS ARM64 runner
         required: false
@@ -78,6 +88,7 @@ jobs:
     uses: ./.github/workflows/build.yml
     with:
       native-startup-validation: true
+      native-startup-symbols: ${{ inputs.native-startup-symbols }}
       source-ref: ${{ inputs.variant == 'A' && '6beef491f28c63aa364d3661dd5c37ccff01fb0d' || inputs.variant == 'B' && 'e152abe8bd8c0f76d013b7372e1551a8456421ac' || inputs.variant == 'C' && 'b492090f23d7755f9a92b9268207ed6c591dd284' || github.sha }}
     secrets: inherit
 
@@ -429,6 +440,10 @@ jobs:
       env:
         TC_INVESTIGATION_SOURCE_REVISION: ${{ inputs.variant == 'A' && '6beef491f28c63aa364d3661dd5c37ccff01fb0d' || inputs.variant == 'B' && 'e152abe8bd8c0f76d013b7372e1551a8456421ac' || inputs.variant == 'C' && 'b492090f23d7755f9a92b9268207ed6c591dd284' }}
       run: |
+        LLDB_CAPTURE_ARGS=()
+        if [ "${{ inputs.native-startup-lldb-capture }}" = "true" ]; then
+          LLDB_CAPTURE_ARGS+=(--lldb-capture)
+        fi
         python3 scripts/validate-posix-shutdown-macos.py \
           --sdk-root validation/artifacts/sdk-build/build/TotalCross \
           --native-root validation/artifacts/macos-arm64 \
@@ -437,7 +452,8 @@ jobs:
           --m1-matrix \
           --variant "${{ inputs.variant || 'C' }}" \
           --concurrent-exit-repetitions "${{ inputs.concurrent-exit-repetitions }}" \
-          --admission-race-repetitions "${{ inputs.admission-race-repetitions }}"
+          --admission-race-repetitions "${{ inputs.admission-race-repetitions }}" \
+          "${LLDB_CAPTURE_ARGS[@]}"
 
     - name: Run deployed macos POSIX worker shutdown
       if: ${{ !inputs.m1-matrix }}

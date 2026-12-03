@@ -13,6 +13,7 @@ from pathlib import Path
 import platform
 import re
 import shutil
+import signal
 import sqlite3
 import subprocess
 import sys
@@ -314,7 +315,7 @@ def run_natural_scenario_case(install, scenario, environment, output):
     }
 
 
-def run_exit_mode_case(install, mode, environment, output):
+def run_exit_mode_case(install, mode, environment, output, variant="C"):
     install = Path(install)
     marker = install / ("native-shutdown-" + mode)
     marker.write_text(mode + "\n", encoding="utf-8")
@@ -339,17 +340,37 @@ def run_exit_mode_case(install, mode, environment, output):
         "exitCode": process.returncode if process is not None else None,
         "timedOut": process is None,
         "elapsedSeconds": round(elapsed, 3),
+        "variant": variant,
         "markers": [item for item in (
             "TC_STARTUP_MARKER", "TC_WORKER_READY", "TC_STARTUP_COMPLETE",
             "TC_ON_EXIT_ENTER", "TC_ON_EXIT_ADMISSION_REJECTED",
+            "TC_ON_EXIT_ADMISSION_FAILURE", "TC_WORKER_WAIT_ENTER",
             "TC_ON_EXIT_RELEASE_SENT", "TC_WORKER_RELEASE_OBSERVED",
-            "TC_WORKER_WRITE_COMPLETE", "TC_FINALIZER_RAN") if item in text],
+            "TC_WORKER_WRITE_COMPLETE", "TC_WORKER_FAILURE",
+            "TC_FINALIZER_RAN") if item in text],
+        "workerFileBytes": ((Path(install) / "native-worker-write.bin").stat().st_size
+                            if (Path(install) / "native-worker-write.bin").is_file()
+                            else None),
         "log": str(log_path),
     }
     (output / "process.json").write_text(json.dumps(diagnostic, indent=2) + "\n")
     print(json.dumps(diagnostic, sort_keys=True), flush=True)
     if process is None:
         fail("%s exceeded the watchdog; see %s" % (mode, log_path))
+    if mode == "concurrent-exit" and variant == "A" and process.returncode == 0:
+        for marker_text in ("TC_STARTUP_MARKER", "TC_STARTUP_COMPLETE"):
+            if marker_text not in text:
+                fail("A concurrent-exit observation is missing %s; see %s"
+                     % (marker_text, log_path))
+        return {
+            "case": mode,
+            "status": "observed-without-posix-drain-contract",
+            "exitCode": process.returncode,
+            "elapsedSeconds": round(elapsed, 3),
+            "markers": diagnostic["markers"],
+            "workerFileBytes": diagnostic["workerFileBytes"],
+            "log": str(log_path),
+        }
     if process.returncode != 0:
         fail("%s exited with code %s; see %s" % (mode, process.returncode, log_path))
     for item in ("TC_WORKER_READY", "TC_WORKER_WRITE_COMPLETE",
@@ -367,6 +388,80 @@ def run_exit_mode_case(install, mode, environment, output):
         "fileAndSqlitePersistence": True,
         "log": str(log_path),
     }
+
+
+def run_lldb_capture_case(install, environment, output):
+    """Run one bounded admission-race diagnostic under LLDB."""
+    install = Path(install)
+    output = Path(output)
+    output.mkdir(parents=True, exist_ok=True)
+    marker = install / "native-shutdown-admission-race"
+    marker.write_text("race\n", encoding="utf-8")
+    log_path = output / "lldb-admission-race.log"
+    register_dump = Path(__file__).with_name("dump-lldb-thread-registers.py").resolve()
+    lldb = shutil.which("lldb")
+    if not lldb:
+        marker.unlink(missing_ok=True)
+        fail("LLDB is unavailable on the hosted macOS runner")
+    command = [
+        lldb, "--batch", "--no-lldbinit",
+        "-o", "process handle SIGBUS --stop true --notify true --pass false",
+        "-o", "process handle SIGSEGV --stop true --notify true --pass false",
+        "-o", "run",
+        "-o", "process status",
+        "-o", "thread list",
+        "-o", "thread backtrace all",
+        "-o", "command script import " + str(register_dump),
+        "-o", "image list -o -f",
+        "-o", "process kill",
+        "--", str(install / APP_NAME),
+    ]
+    started = time.monotonic()
+    timed_out = False
+    return_code = None
+    try:
+        with log_path.open("w", encoding="utf-8") as log:
+            process = subprocess.Popen(
+                command, cwd=str(install), env=environment,
+                stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+            try:
+                return_code = process.wait(timeout=90)
+            except subprocess.TimeoutExpired:
+                timed_out = True
+                try:
+                    os.killpg(process.pid, signal.SIGTERM)
+                    return_code = process.wait(timeout=5)
+                except (ProcessLookupError, subprocess.TimeoutExpired):
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    return_code = process.wait()
+    finally:
+        marker.unlink(missing_ok=True)
+    elapsed = time.monotonic() - started
+    text = log_path.read_text(encoding="utf-8", errors="replace")
+    signals = sorted({
+        signal_name or "EXC_BAD_ACCESS"
+        for signal_name in re.findall(
+            r"(?:signal )?(SIGBUS|SIGSEGV)|EXC_BAD_ACCESS", text)
+    })
+    addresses = re.findall(r"address[= ](0x[0-9a-fA-F]+)", text)
+    result = {
+        "case": "lldb-admission-race",
+        "status": "timed-out" if timed_out else
+                  ("captured-fault" if signals or "EXC_BAD_ACCESS" in text else
+                   "completed-without-fault"),
+        "lldbExitCode": return_code,
+        "elapsedSeconds": round(elapsed, 3),
+        "signals": signals,
+        "faultAddresses": sorted(set(addresses)),
+        "log": str(log_path),
+        "registerDumpScript": str(register_dump),
+    }
+    (output / "lldb-capture.json").write_text(json.dumps(result, indent=2) + "\n")
+    print(json.dumps(result, sort_keys=True), flush=True)
+    return result
 
 
 def run_admission_race_case(install, environment, output, variant="C"):
@@ -390,6 +485,7 @@ def run_admission_race_case(install, environment, output, variant="C"):
     elapsed = time.monotonic() - started
     text = log_path.read_text(encoding="utf-8", errors="replace")
     diagnostic_markers = (
+        "TC_PATH_MARKER", "TC_STARTUP_MARKER",
         "TC_STARTUP_COMPLETE",
         "TC_PROBE_EXIT_CALL_BEGIN", "TC_PROBE_EXIT_CALL_RETURN",
         "TC_ADMISSION_RACE_REJECTED", "TC_ADMISSION_RACE_EXCEPTION_HANDLED",
@@ -506,7 +602,8 @@ def run_m1_matrix(install, variant, environment, output,
             "S6-attempt-%02d" % attempt,
             attempt_output,
             lambda attempt_output=attempt_output:
-                run_exit_mode_case(install, "concurrent-exit", environment, attempt_output),
+                run_exit_mode_case(
+                    install, "concurrent-exit", environment, attempt_output, variant),
         )
 
     for attempt in range(1, admission_repetitions + 1):
@@ -551,6 +648,8 @@ def main():
                         choices=range(1, 31), metavar="1..30")
     parser.add_argument("--m1-matrix", action="store_true",
                         help="run natural scenarios S1-S5, concurrent exit S6, and admission race S7")
+    parser.add_argument("--lldb-capture", action="store_true",
+                        help="run one bounded admission-race attempt under LLDB")
     parser.add_argument("--variant", choices=("A", "B", "C"), default="C")
     args = parser.parse_args()
 
@@ -563,6 +662,8 @@ def main():
     java_source = Path(args.java_source).resolve()
     if not java_source.is_file():
         fail("Java startup probe source does not exist: " + str(java_source))
+    if args.lldb_capture and not args.m1_matrix:
+        fail("--lldb-capture requires --m1-matrix")
     runtime_source = native / "libtcvm.dylib"
     launcher_source = native / "Launcher"
     native_provenance, native_provenance_path = read_build_provenance(native)
@@ -618,6 +719,13 @@ def main():
     shutil.copy2(runtime_source, runtime_destination_install)
     shutil.copy2(launcher_source, executable)
     executable.chmod(executable.stat().st_mode | 0o111)
+    if args.lldb_capture:
+        runtime_dsyms = list(native.rglob("libtcvm.dylib.dSYM"))
+        launcher_dsyms = list(native.rglob("Launcher.dSYM"))
+        if len(runtime_dsyms) != 1 or len(launcher_dsyms) != 1:
+            fail("LLDB capture requires one matching VM and Launcher dSYM")
+        shutil.copytree(runtime_dsyms[0], install / "libtcvm.dylib.dSYM")
+        shutil.copytree(launcher_dsyms[0], install / (APP_NAME + ".dSYM"))
     if sha256(runtime_source) != sha256(runtime_destination_install):
         fail("staged macOS VM differs from the canonical build artifact")
 
@@ -648,6 +756,9 @@ def main():
             concurrent_repetitions=args.concurrent_exit_repetitions,
             admission_repetitions=args.admission_race_repetitions,
         )
+        if args.lldb_capture:
+            matrix_summary["lldbCapture"] = run_lldb_capture_case(
+                install, runtime_environment, output / "lldb-capture")
         matrix_summary["identities"] = {
             "sourceRevision": os.environ.get("TC_INVESTIGATION_SOURCE_REVISION"),
             "nativeLibrarySha256": sha256(runtime_source),

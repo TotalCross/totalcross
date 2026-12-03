@@ -32,11 +32,33 @@ comparison because their product revisions differ.
 
 ## Current Investigation
 
-No matched A/B/C run has been recorded yet. The downloaded C failure process
-record is at
-`/tmp/macos-worker-context-race/run-c-macos/concurrent-exit/19/process.json`:
-exit code `-11`, 1.023 seconds, and only `TC_STARTUP_MARKER`. The artifact
-contains no `.ips`, `.crash`, or dSYM.
+### Workflow Dispatch Attempts
+
+| Run | Outcome | Evidence |
+|---|---|---|
+| [47043391600](https://github.com/TotalCross/totalcross/actions/runs/47043391600) A, [47043510815](https://github.com/TotalCross/totalcross/actions/runs/47043510815) B, [47043533495](https://github.com/TotalCross/totalcross/actions/runs/47043533495) C | Failed before native build or execution | GitHub annotations reported `Unexpected value '30'` for the two reusable-workflow repetition inputs in `merge.yml`; fixed in `7153a03ee`. |
+| [47044085809](https://github.com/TotalCross/totalcross/actions/runs/47044085809) | A; S6/S7 x1; completed | Native and SDK provenance match A. S1–S5 pass; S6 exits 0 with a 17-byte file; S7 is observational. Runtime output artifact `15688489308`. |
+| [47044527727](https://github.com/TotalCross/totalcross/actions/runs/47044527727) | B; S6/S7 x30; completed | Native and SDK provenance match B. 64/65 observations pass; S7 attempt 26 returns `-11` at 0.821 s before worker-ready. Runtime output artifact `15689377910`. |
+| [47044545244](https://github.com/TotalCross/totalcross/actions/runs/47044545244) | C; S6/S7 x30; completed | Native and SDK provenance match C. 64/65 observations pass; S7 attempt 19 returns `-11` at 0.873 s before worker-ready. Runtime output artifact `15688879672`. |
+
+### Matched Release Results
+
+All three runs passed S1–S5. B and C passed 30/30 S6 attempts and 29/30 S7
+attempts; each S7 crash log contains only the application/VM path and
+`TC_STARTUP_MARKER`, with no `TC_WORKER_READY`. The captured worker file is the
+17-byte prefix in each failure directory. Neither output artifact contains an
+`.ips` or `.crash` report, so no native stack was retained.
+
+| Config | Exact source commit/tree | VM SHA-256 | Launcher SHA-256 | SDK JAR SHA-256 |
+|---|---|---|---|---|
+| A | `6beef491f28c63aa364d3661dd5c37ccff01fb0d` / `9ddcd0275dad076260e3a60169ab1da870351252` | `51ffc04a06d7bd58db51265e701342cf9ff8aa1d6ee42969f4275b707ca4806e` | `bd409b5cf77b36d258734533e6d90c9fe6cdba2cbf40b2ff98768284d926ba04` | `970876eb5223c494b5b4a5465fb51a1be9fab4e19cab742b53d4f59301a52f5a` |
+| B | `e152abe8bd8c0f76d013b7372e1551a8456421ac` / `5770da7ebffb29c4bbbf24eb2555869f65e00cbd` | `b0a6afc68ad3be5cdd6d3540a22bb81ff63f2a8134a9b400b9c9aac4c759686b` | `0d367e487e29e18140f254d23c8499b7d2fc98a9af2c20f005244b764d8cdf34` | `731f5db5ca91658a33596a865bbdbddfa56d0f9f491d2ef7e15ed497bbd07c59` |
+| C | `b492090f23d7755f9a92b9268207ed6c591dd284` / `2090674b5b500ae3118d61b0ef15872e6521ca0b` | `da20f2c557419f42d1ecf0e4885d3f22cad787511c80805ec9a9ac4377e20e96` | `190ab3a7fab43eb3ac80e814002d02b967a2c4fe8d23f630bffa5c4e480c9a97` | `ab1cc333d9620af63574415090d8533c82a9f0c0dfe43d0842d694e5562f7ee8` |
+
+Downloaded runner outputs are under `/tmp/macos-worker-context-race/run-a/`,
+`run-b/`, and `run-c-m1/`. The B crash record is
+`run-b/macos-worker-context-B/m1-matrix/S7/26/process.json`; C is
+`run-c-m1/macos-worker-context-C/m1-matrix/S7/19/process.json`.
 
 The canonical C Release build artifact under
 `/tmp/macos-worker-context-race/c-artifacts/macos/` has:
@@ -46,8 +68,8 @@ The canonical C Release build artifact under
 | `libtcvm.dylib` | `da20f2c557419f42d1ecf0e4885d3f22cad787511c80805ec9a9ac4377e20e96`; UUID `7B6D70BD-5507-3877-BE33-64AAE92CDE27` | No DWARF entries |
 | `Launcher` | SHA-256 `190ab3a7fab43eb3ac80e814002d02b967a2c4fe8d23f630bffa5c4e480c9a97`; UUID `F8828975-9080-3CA1-93E9-FD5BB9547386` | No matching dSYM retained |
 
-Build provenance identifies source tree C (`2090674b5b500ae3118d61b0ef15872e6521ca0b`);
-the CI merge commit is `5c2c1feeb1f19e9433d031e19d68b949ceb1d408`. This evidence
-confirms the prior release artifact cannot symbolize the failure. See
-`TEST-MATRIX.md` for pending matched scenarios and `CHECKPOINT.md` for the next
-action.
+Build provenance for the earlier C run identifies tree
+`2090674b5b500ae3118d61b0ef15872e6521ca0b`; its CI merge commit was
+`5c2c1feeb1f19e9433d031e19d68b949ceb1d408`. The prior and matched Release
+artifacts cannot symbolize the failure. See `TEST-MATRIX.md` for scenario
+results and `CHECKPOINT.md` for the next action.

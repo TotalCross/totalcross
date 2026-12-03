@@ -33,6 +33,16 @@ on:
         required: false
         type: number
         default: 30
+      native-startup-symbols:
+        description: Keep Release-optimized macOS symbols and create matching dSYMs
+        required: false
+        type: boolean
+        default: false
+      native-startup-lldb-capture:
+        description: Run one bounded macOS admission-race diagnostic under LLDB
+        required: false
+        type: boolean
+        default: false
   push:
     branches: [ master ]
   pull_request:
@@ -51,6 +61,9 @@ jobs:
     with:
       variant: ${{ inputs.worker-context-matrix && inputs.variant || '' }}
       m1-matrix: ${{ inputs.worker-context-matrix }}
+      native-startup-symbols: ${{ inputs.native-startup-symbols }}
+      native-startup-lldb-capture: ${{ inputs.native-startup-lldb-capture }}
+      # workflow_dispatch number inputs arrive as strings through the caller.
       concurrent-exit-repetitions: ${{ format('{0}', inputs.concurrent-exit-repetitions) }}
       admission-race-repetitions: ${{ format('{0}', inputs.admission-race-repetitions) }}
     secrets: inherit

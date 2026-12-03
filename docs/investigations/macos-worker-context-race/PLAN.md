@@ -36,9 +36,13 @@ when a controlled comparison and causal evidence support it.
   exact A/B/C source selection in canonical builds, and a branch-only hosted
   dispatch path. M1 scenarios are implemented; no matched hosted run has been
   dispatched yet.
-- [ ] M1: verify dispatch inputs and establish controlled hosted macOS outcomes.
-- [ ] M2/M3: capture a matching native stack and test candidate lifecycle
-  hypotheses with bounded, release-optimization-preserving diagnostics.
+- [x] (2026-12-03T05:41Z) Fixed the caller/callee type mismatch found in the
+  first workflow dispatch preflight. Those failed runs stopped before native
+  build or execution. The corrected matched A/B/C matrix is complete: A passed
+  S1-S5 and produced an observational S6 incomplete-write result; B and C
+  passed S1-S6 and each reproduced one pre-readiness SIGSEGV in 30 S7 attempts.
+- [ ] M2/M3: capture a matching native stack with the opt-in optimized `-g`,
+  dSYM and bounded LLDB path; compare source-specific lifecycle behavior.
 - [ ] M4/M5: implement only if cause is established; validate the uncorrected
   and corrected source with matching scenarios.
 - [ ] M6: finish classifications, recommendations, documentation, commit, push,
