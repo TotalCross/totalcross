@@ -238,35 +238,42 @@ def run_exit_mode_case(install, mode, environment, output):
 def run_admission_race_case(install, environment, output):
     marker = Path(install) / "native-shutdown-admission-race"
     marker.write_text("race\n", encoding="utf-8")
-    log_path = Path(output) / "admission-race.log"
-    with log_path.open("w", encoding="utf-8") as log:
-        started = time.monotonic()
-        process = subprocess.run(
-            [str(Path(install) / APP_NAME)], cwd=str(install), env=environment,
-            stdout=log, stderr=subprocess.STDOUT, timeout=30, check=False)
+    output = Path(output)
+    output.mkdir(parents=True, exist_ok=True)
+    log_path = output / "admission-race.log"
+    started = time.monotonic()
+    process = None
+    try:
+        with log_path.open("w", encoding="utf-8") as log:
+            process = subprocess.run(
+                [str(Path(install) / APP_NAME)], cwd=str(install), env=environment,
+                stdout=log, stderr=subprocess.STDOUT, timeout=30, check=False)
+    except subprocess.TimeoutExpired:
+        pass  # subprocess.run kills and waits for the child before returning.
+    finally:
+        marker.unlink(missing_ok=True)
     elapsed = time.monotonic() - started
-    marker.unlink()
     text = log_path.read_text(encoding="utf-8", errors="replace")
     diagnostic_markers = (
         "TC_STARTUP_COMPLETE",
-        "TC_PROBE_EXIT_CALL_BEGIN",
-        "TC_PROBE_EXIT_CALL_RETURN",
-        "TC_ADMISSION_RACE_REJECTED",
-        "TC_ADMISSION_RACE_EXCEPTION_HANDLED",
-        "TC_ON_EXIT_ENTER",
-        "TC_ON_EXIT_ADMISSION_REJECTED",
-        "TC_ON_EXIT_RELEASE_SENT",
-        "TC_WORKER_RELEASE_OBSERVED",
-        "TC_WORKER_WRITE_COMPLETE",
-        "TC_FINALIZER_RAN",
+        "TC_PROBE_EXIT_CALL_BEGIN", "TC_PROBE_EXIT_CALL_RETURN",
+        "TC_ADMISSION_RACE_REJECTED", "TC_ADMISSION_RACE_EXCEPTION_HANDLED",
+        "TC_ON_EXIT_ENTER", "TC_ON_EXIT_ADMISSION_REJECTED",
+        "TC_ON_EXIT_RELEASE_SENT", "TC_WORKER_RELEASE_OBSERVED",
+        "TC_WORKER_WRITE_COMPLETE", "TC_FINALIZER_RAN",
     )
-    print(json.dumps({
+    diagnostic = {
         "case": "admission-race-process",
-        "exitCode": process.returncode,
+        "exitCode": process.returncode if process is not None else None,
+        "timedOut": process is None,
         "elapsedSeconds": round(elapsed, 3),
         "markers": [item for item in diagnostic_markers if item in text],
         "log": str(log_path),
-    }, sort_keys=True), flush=True)
+    }
+    (output / "process.json").write_text(json.dumps(diagnostic, indent=2) + "\n")
+    print(json.dumps(diagnostic, sort_keys=True), flush=True)
+    if process is None:
+        fail("admission race process exceeded the 30-second watchdog; see %s" % log_path)
     if "TC_ADMISSION_RACE_REJECTED" not in text:
         fail("admission race did not observe closed-gate rejection; see %s" % log_path)
     if "TC_ON_EXIT_ADMISSION_REJECTED" not in text or "TC_ON_EXIT_RELEASE_SENT" not in text:
@@ -308,6 +315,8 @@ def main():
     parser.add_argument("--native-root", required=True)
     parser.add_argument("--java-source", required=True)
     parser.add_argument("--output", required=True)
+    parser.add_argument("--admission-race-repetitions", type=int, default=1,
+                        choices=range(1, 31), metavar="1..30")
     args = parser.parse_args()
 
     if platform.machine().lower() not in ("arm64", "aarch64"):
@@ -395,7 +404,27 @@ def main():
         output / "symlink.log"))
     results.append(run_exit_mode_case(install, "worker-exit", runtime_environment, output))
     results.append(run_exit_mode_case(install, "concurrent-exit", runtime_environment, output))
-    results.append(run_admission_race_case(install, runtime_environment, output))
+    for attempt in range(1, args.admission_race_repetitions + 1):
+        attempt_output = output / "admission-race" / ("%02d" % attempt)
+        try:
+            result = run_admission_race_case(install, runtime_environment, attempt_output)
+        except Exception as failure:
+            # Preserve first failing run, including the existing test's exact
+            # file/SQLite state. Do not retry it away or weaken its assertions.
+            attempt_output.mkdir(parents=True, exist_ok=True)
+            for name in ("native-worker-write.bin", "native-worker.sqlite",
+                         "native-worker.sqlite-journal", "native-worker.sqlite-wal",
+                         "native-worker.sqlite-shm"):
+                source = install / name
+                if source.is_file():
+                    shutil.copy2(source, attempt_output / name)
+            (attempt_output / "failure.json").write_text(
+                json.dumps({"attempt": attempt, "error": str(failure)}, indent=2) + "\n")
+            raise
+        result["attempt"] = attempt
+        (attempt_output / "result.json").write_text(json.dumps(result, indent=2) + "\n")
+        results.append(result)
+        print(json.dumps(result, sort_keys=True), flush=True)
     results.append(run_timeout_case(install, runtime_environment, output))
 
     summary = {
