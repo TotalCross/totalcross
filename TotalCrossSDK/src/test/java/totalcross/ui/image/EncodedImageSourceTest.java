@@ -30,7 +30,6 @@ import javax.imageio.stream.ImageOutputStream;
 import org.junit.jupiter.api.Test;
 
 import totalcross.Launcher;
-import totalcross.io.FileNotFoundException;
 import totalcross.io.Stream;
 
 class EncodedImageSourceTest {
@@ -146,13 +145,17 @@ class EncodedImageSourceTest {
   }
 
   @Test
-  void missingPathFallsThroughToTotalCrossFileValidation() throws Exception {
+  void missingPathPreservesHistoricalImageException() throws Exception {
     Path directory = Files.createTempDirectory("totalcross-image-missing-path");
     Path missing = directory.resolve("missing.png");
     tc.simulator.Launcher previous = Launcher.instance;
     try {
       new Launcher();
-      assertThrows(FileNotFoundException.class, () -> EncodedImageSource.fromPath(missing.toString()));
+      String expected = "Could not load image, file not found: " + missing;
+      assertEquals(expected, assertThrows(ImageException.class,
+          () -> EncodedImageSource.fromPath(missing.toString())).getMessage());
+      assertEquals(expected, assertThrows(ImageException.class,
+          () -> new Image(missing.toString())).getMessage());
     } finally {
       Launcher.instance = previous;
       Files.deleteIfExists(directory);

@@ -1,5 +1,6 @@
 // Copyright (C) 2000-2013 SuperWaba Ltda.
-// Copyright (C) 2014-2020 TotalCross Global Mobile Platform Ltda.
+// Copyright (C) 2014-2021 TotalCross Global Mobile Platform Ltda.
+// Copyright (C) 2022-2026 Amalgam Solucoes em TI Ltda
 //
 // SPDX-License-Identifier: LGPL-2.1-only
 
@@ -194,10 +195,11 @@
      } else {
        System.out.println("Failed to find guide points for this ninepatch. Printing the stack trace");
        Vm.printStackTrace();
+       // load() removes the one-pixel guide border before slicing this area.
        scalableArea[0] = 1;
-       scalableArea[1] = w - 2;
+       scalableArea[1] = w - 3;
        scalableArea[2] = 1;
-       scalableArea[3] = h - 2;
+       scalableArea[3] = h - 3;
      }
      
        return scalableArea;
@@ -399,4 +401,3 @@
      }
    }
  }
- 
