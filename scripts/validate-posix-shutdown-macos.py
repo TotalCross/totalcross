@@ -685,6 +685,8 @@ def main():
                         choices=range(1, 31), metavar="1..30")
     parser.add_argument("--m1-matrix", action="store_true",
                         help="run natural scenarios S1-S5, concurrent exit S6, and admission race S7")
+    parser.add_argument("--asan-diagnostic", action="store_true",
+                        help="stage the matching ASan runtime and retain diagnostic reports")
     parser.add_argument("--lldb-capture", action="store_true",
                         help="run bounded admission-race attempts under LLDB")
     parser.add_argument("--lldb-repetitions", type=int, default=1,
@@ -759,7 +761,14 @@ def main():
     shutil.copy2(runtime_source, runtime_destination_install)
     shutil.copy2(launcher_source, executable)
     executable.chmod(executable.stat().st_mode | 0o111)
-    if args.lldb_capture:
+    if args.asan_diagnostic:
+        runtime = native / "libclang_rt.asan_osx_dynamic.dylib"
+        if not runtime.is_file():
+            fail("missing matching ASan runtime artifact")
+        shutil.copy2(runtime, install / runtime.name)
+        shutil.copy2(native / "asan-linkage.txt", output / "asan-linkage.txt")
+        (output / "asan-runtime-sha256.txt").write_text(sha256(runtime) + "\n")
+    if args.lldb_capture or args.asan_diagnostic:
         runtime_dsyms = list(native.rglob("libtcvm.dylib.dSYM"))
         launcher_dsyms = list(native.rglob("Launcher.dSYM"))
         if len(runtime_dsyms) != 1 or len(launcher_dsyms) != 1:
@@ -785,6 +794,10 @@ def main():
     runtime_environment = environment.copy()
     runtime_environment.pop("DYLD_LIBRARY_PATH", None)
     runtime_environment.pop("DYLD_INSERT_LIBRARIES", None)
+    if args.asan_diagnostic:
+        runtime_environment["ASAN_OPTIONS"] = (
+            "abort_on_error=1:detect_leaks=0:symbolize=1")
+        runtime_environment["DYLD_FALLBACK_LIBRARY_PATH"] = str(install)
     if args.m1_matrix:
         os.environ["TC_INVESTIGATION_SOURCE_REVISION"] = os.environ.get(
             "TC_INVESTIGATION_SOURCE_REVISION", "unspecified")
@@ -800,6 +813,20 @@ def main():
             matrix_summary["lldbCapture"] = run_lldb_capture_case(
                 install, runtime_environment, output / "lldb-capture",
                 repetitions=args.lldb_repetitions)
+        if args.asan_diagnostic:
+            # Collect all sanitizer reports from the synthetic child logs.
+            # A green observational workflow never means these reports passed.
+            reports = []
+            for log in sorted((output / "m1-matrix").rglob("*.log")):
+                contents = log.read_text(encoding="utf-8", errors="replace")
+                if re.search(r"ERROR: AddressSanitizer|AddressSanitizer:DEADLYSIGNAL|SUMMARY: AddressSanitizer", contents):
+                    reports.append({"log": str(log.relative_to(output)),
+                                    "diagnostic": contents[-24000:]})
+            (output / "asan-reports.json").write_text(
+                json.dumps(reports, indent=2) + "\n", encoding="utf-8")
+            print(json.dumps({"asanReports": len(reports)}), flush=True)
+            matrix_summary["asanDiagnostic"] = True
+            matrix_summary["asanReports"] = len(reports)
         matrix_summary["identities"] = {
             "sourceRevision": os.environ.get("TC_INVESTIGATION_SOURCE_REVISION"),
             "nativeLibrarySha256": sha256(runtime_source),

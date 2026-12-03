@@ -89,3 +89,19 @@ decision. If accepting the residual risk, retain an explicit record of
 baseline and candidate failures, preserve strict runtime checks, and
 track the native cause separately. A bounded ASan follow-up is the next
 diagnostic option; no production fix is justified yet.
+
+## Maintainer disposition and final diagnostic round
+
+The maintainer accepted the residual pre-existing crash risk and documented
+POSIX two-second fail-closed timeout limitations for release planning.
+This is not a claim of complete homologation or a waiver of unrelated
+regressions. Preserve strict test results and keep #432 open.
+
+Run a final bounded A/B AddressSanitizer comparison on hosted macOS ARM64,
+30 S7 attempts per pinned revision plus S1–S6 controls. Build optimized
+Release with symbols, frame pointers and ASan in both VM and Launcher;
+retain matching runtime library, linkage, dSYMs and raw reports. These are
+non-release diagnostic artifacts. No product source, canonical production
+workflow, or component branch is changed. A lack of ASan findings cannot
+prove the race absent; ASan may alter scheduling and cannot detect all
+custom allocator/GC errors. Review results before selecting any correction.

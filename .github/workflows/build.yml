@@ -28,6 +28,11 @@ on:
         required: false
         type: boolean
         default: false
+      native-startup-asan:
+        description: Investigation-only macOS AddressSanitizer build
+        required: false
+        type: boolean
+        default: false
       source-ref:
         description: Build from this commit instead of the calling workflow revision
         required: false
@@ -735,7 +740,12 @@ jobs:
         else
           CMAKE_STARTUP_TEST_ARGS=""
         fi
-        if [ "${{ inputs.native-startup-symbols }}" = "true" ]; then
+        if [ "${{ inputs.native-startup-asan }}" = "true" ]; then
+          CMAKE_SYMBOL_ARGS+=("-DCMAKE_C_FLAGS_RELEASE=-O3 -DNDEBUG -g -fsanitize=address -fno-omit-frame-pointer")
+          CMAKE_SYMBOL_ARGS+=("-DCMAKE_CXX_FLAGS_RELEASE=-O3 -DNDEBUG -g -fsanitize=address -fno-omit-frame-pointer")
+          CMAKE_SYMBOL_ARGS+=("-DCMAKE_EXE_LINKER_FLAGS=-fsanitize=address -Wl,-rpath,@loader_path")
+          CMAKE_SYMBOL_ARGS+=("-DCMAKE_SHARED_LINKER_FLAGS=-fsanitize=address -Wl,-rpath,@loader_path")
+        elif [ "${{ inputs.native-startup-symbols }}" = "true" ]; then
           CMAKE_SYMBOL_ARGS+=("-DCMAKE_C_FLAGS_RELEASE=-O3 -DNDEBUG -g")
           CMAKE_SYMBOL_ARGS+=("-DCMAKE_CXX_FLAGS_RELEASE=-O3 -DNDEBUG -g")
         fi
@@ -750,6 +760,16 @@ jobs:
           ctest --test-dir build --output-on-failure -R '^copy-resolved-path-'
         else
           cmake --build build --target tcvm Launcher --parallel
+        fi
+        if [ "${{ inputs.native-startup-asan }}" = "true" ]; then
+          asan_runtime="$(xcrun clang -print-resource-dir)/lib/darwin/libclang_rt.asan_osx_dynamic.dylib"
+          test -f "$asan_runtime"
+          cp "$asan_runtime" build/
+          for image in build/libtcvm.dylib build/Launcher; do
+            otool -L "$image" | tee -a build/asan-linkage.txt
+            otool -L "$image" | grep -q 'libclang_rt.asan_osx_dynamic.dylib'
+          done
+          shasum -a 256 build/libclang_rt.asan_osx_dynamic.dylib >> build/asan-linkage.txt
         fi
         if [ "${{ inputs.native-startup-symbols }}" = "true" ]; then
           dsymutil build/libtcvm.dylib -o build/libtcvm.dylib.dSYM
@@ -783,6 +803,8 @@ jobs:
           build/libtcvm.dylib.dSYM
           build/Launcher.dSYM
           build/symbol-identities.txt
+          build/libclang_rt.asan_osx_dynamic.dylib
+          build/asan-linkage.txt
           build-provenance.json
 
   build-sdk:
