@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.InputStream;
+import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
@@ -23,6 +24,7 @@ import org.junit.jupiter.api.Test;
 
 import totalcross.Launcher;
 import totalcross.sys.Settings;
+import totalcross.ui.NinePatch;
 import totalcross.ui.image.Image;
 
 class ResourcesComponentImagesTest {
@@ -55,6 +57,8 @@ class ResourcesComponentImagesTest {
       loadImages.setAccessible(true);
       Method loadComponentImages = Resources.class.getDeclaredMethod("loadComponentImages");
       loadComponentImages.setAccessible(true);
+      Constructor<NinePatch> ninePatchConstructor = NinePatch.class.getDeclaredConstructor();
+      ninePatchConstructor.setAccessible(true);
       for (byte style : new byte[] { Settings.ANDROID_UI, Settings.HOLO_UI, Settings.MATERIAL_UI }) {
         for (Field field : previousResources.keySet()) {
           if (field.getType() == Image.class || field.getType() == TristateImage.class) {
@@ -77,6 +81,7 @@ class ResourcesComponentImagesTest {
         loadComponentImages.invoke(null);
         assertNotNull(Resources.floatingFrg);
         assertNotNull(Resources.outlinededit);
+        assertNotNull(ninePatchConstructor.newInstance().load(Resources.edit.scaledBy(0.25, 0.25)));
         assertTrue(Resources.floatingFrg.getWidth() > 0);
         assertTrue(Resources.outlinededit.getWidth() > 0);
         assertEquals("totalcross/res/mat/floatingFrg.png", Resources.floatingFrg.getPath());
