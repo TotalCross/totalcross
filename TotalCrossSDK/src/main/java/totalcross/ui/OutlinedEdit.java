@@ -1,3 +1,8 @@
+// Copyright (C) 2020-2021 TotalCross Global Mobile Platform Ltda.
+// Copyright (C) 2022-2026 Amalgam Solucoes em TI Ltda
+//
+// SPDX-License-Identifier: LGPL-2.1-only
+
 package totalcross.ui;
 
 import totalcross.res.Resources;
@@ -37,7 +42,8 @@ public class OutlinedEdit extends Edit implements UpdateListener {
 	public OutlinedEdit() {
 		cursorShowing = false;
 		lineColor = -1;
-		setNinePatch(Resources.outlinededit);
+		// The artwork has no guide pixels; use explicit caps to preserve rounded corners.
+		setNinePatch(Resources.outlinededit, 5, 5);
 		borderHeight = 3;
 		this.totalTime = ANIMATION_TIME;
 		this.setFont(Font.getFont(this.getFont().name, this.getFont().isBold(), 16));
