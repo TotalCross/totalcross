@@ -105,3 +105,61 @@ non-release diagnostic artifacts. No product source, canonical production
 workflow, or component branch is changed. A lack of ASan findings cannot
 prove the race absent; ASan may alter scheduling and cannot detect all
 custom allocator/GC errors. Review results before selecting any correction.
+
+## ASan result: confirmed class-table use-after-free
+
+Both diagnostic workflows completed, including the actual macOS runtime.
+Verified runtime ZIP SHA-256, exact pinned SDK/native provenance and
+matching deployed/native VM SHA-256.
+
+| Run | Runtime archive | SHA-256 | S7 |
+|---|---|---|---|
+| [A 47057417551](https://github.com/TotalCross/totalcross/actions/runs/47057417551) | 15695498536 | 8d5f097fe6ad279947ae13f7730fae99e0c341e0699bea3b7458af46576efcef | 30 exit 0 observations, no ASan report |
+| [B 47057417569](https://github.com/TotalCross/totalcross/actions/runs/47057417569) | 15695940766 | 271729150a53ecf955993906442468f6db8df5aa3f2296008ebbcc5202705473 | 27 cooperative passes, 3 ASan aborts |
+
+Both S1-S5 passed; A S6 observational, B S6 passed. Instrumented VM
+SHA-256: A f9c7b53eed2ce12a8eab5b940814e55eac706b7074e4e455b270e7e5b116cd5b;
+B f5f3e3eb433e6d4514779498a3f6077c54aa74c812b7c1f499b44abfe9f2107e.
+SDK identities match prior M1. Both builds linked the ASan runtime.
+
+B S7/22 and S7/30: ASan heap-use-after-free, READ of size 8 in
+htTraverse (datastructures.c:255), called by gc2
+(objectmemorymanager.c:1141), allocObject:423, createArrayObject:548,
+executeMethod (tcvm.c:1043), executeThreadRun (tcthread.c:45).
+Free stack in another thread: privateXfree (mem.c:649), htRehash
+(datastructures.c:98), htPut:131, loadClass (tcclass.c:721),
+readClass:555, loadClass:712. Allocation: htNew (datastructures.c:28),
+initClassInfo (tcclass.c:646), initAll/startVM. Same 2032-byte
+old bucket-array region, different read offsets (1480 and 1232).
+Raw reports in asan-reports.json and S7/22, S7/30 logs. An .ips is
+also present under S7/30/crash-reports/.
+
+B S7/03: ASan BUS, READ at unknown module PC 0x6290000502b0,
+executeThreadRun:45 and privateThreadFunc:236 in caller stack.
+This is a distinct unresolved signature; do not infer it is caused
+by the class-table race without additional evidence.
+
+Source comparison A/B verified identical Git blobs:
+- TotalCrossVM/src/tcvm/objectmemorymanager.c f98566bf410ecef813c11b699424efbfae231ed2
+- TotalCrossVM/src/tcvm/tcclass.c 9f4d7ff74f5e4ba04635b695644b6d3ad24bca77
+- TotalCrossVM/src/util/datastructures.c bccfef4f4c961d11efd007b0c880659b1abbb6ba
+
+The loader serializes under classLoaderLock; GC enumerates
+htLoadedClasses under omm but without synchronization against rehash.
+htTraverse snapshots items and hash; htRehash replaces both, mutates
+bucket chains and frees the old items. The ASan allocation/free/read
+stacks establish a concrete race in shared pre-existing code. A's
+ASan sample did not reproduce this particular signature; no claim
+that historical native faults are all explained.
+
+Recommend a separate narrowly scoped fix based on master for coherent
+class-table publication and traversal. Do not simply acquire
+classLoaderLock under omm: readClass can recursively load classes and
+allocate managed strings while holding classLoaderLock, introducing
+lock-order inversion. Audit all accesses and class lifetime/static-root
+publication, error and shutdown paths; establish a deterministic
+positive control and a matched corrected run. Validate shared-platform
+behavior, including Android I05 persistence and Windows I386. No
+production fix or merge yet. The maintainer's prior risk acceptance
+predates this new causal evidence; revisit release disposition after
+the focused fix, without broadening to a full GC rewrite.
