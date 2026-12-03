@@ -120,7 +120,18 @@ jobs:
         printf 'scope=%s\n' "${scope}" >> "${GITHUB_OUTPUT}"
         printf 'Selected build scope: %s\n' "${scope}"
 
+    # A pinned historical checkout is not the pushed investigation tree.
+    # Validate its exact commit using the same scope as a manual build.
+    # The investigation caller separately validates the real push range.
+    - name: Validate pinned source revision
+      if: ${{ github.event_name == 'push' && inputs.source-ref != '' && inputs.source-ref != github.sha && github.ref == 'refs/heads/investigation/macos-worker-context-race' }}
+      uses: ./.github/actions/validate-commit
+      with:
+        event-name: workflow_dispatch
+        push-after: ${{ steps.source_identity.outputs.commit }}
+
     - name: Validate commit
+      if: ${{ !(github.event_name == 'push' && inputs.source-ref != '' && inputs.source-ref != github.sha && github.ref == 'refs/heads/investigation/macos-worker-context-race') }}
       uses: ./.github/actions/validate-commit
       with:
         event-name: ${{ github.event_name }}

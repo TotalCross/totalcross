@@ -17,12 +17,14 @@ jobs:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
-      - name: Validate investigation commit and harness
+      - name: Validate actual investigation push
+        uses: ./.github/actions/validate-commit
+        with:
+          event-name: ${{ github.event_name }}
+          push-before: ${{ github.event.before }}
+          push-after: ${{ github.sha }}
+      - name: Validate diagnostic harness syntax
         run: |
-          python3 .github/scripts/validate-commit-message.py --commit "${GITHUB_SHA}"
-          python3 scripts/validate-copyright-headers.sh --files \
-            scripts/validate-posix-shutdown-macos.py \
-            .github/workflows/macos-worker-race-followup-lldb.yml
           python3 -m py_compile scripts/validate-posix-shutdown-macos.py
   controlled-observation:
     needs: validate-harness

@@ -24,3 +24,16 @@ Canonical build configuration and product revisions remain unchanged.
 Do not interpret a successful observational workflow as proof of no crash;
 inspect all process observations. ASan is deferred pending these results.
 No changes to master, PR #583, or PR #587 are included.
+
+## First follow-up dispatch and correction
+
+All three initial push-triggered runs (47049665470, 47049665510,
+47049665468) passed harness validation but failed copyright validation at
+checkout: the canonical build used the investigation push's before SHA
+against the pinned historical A/B checkout. No native build or runtime ran.
+
+This branch-only change validates the actual investigation push in each
+caller, and validates the exact pinned source revision with the existing
+manual-build validation scope. The ordinary canonical push and PR paths
+are unchanged. The pinned product source trees remain unchanged. No check
+is disabled. The three caller file edits trigger one replacement series.
