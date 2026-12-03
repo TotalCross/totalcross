@@ -33,6 +33,8 @@ SPDX-License-Identifier: LGPL-2.1-only
   parser mislabeled the signal-configuration table as a fault. The branch now
   requires a process stop reason and requests five bounded LLDB replays, but
   that updated path was not run on hosted macOS.
+- Final report and diagnostic correction are pushed in `9b91c8f46`; remote
+  branch head was verified. The scoped worktree was clean at closeout.
 - Time budget reset after the task correction: started 2026-12-03T04:52:19Z;
   stop experiments by 06:12:19Z; hard limit 06:22:19Z.
 
@@ -55,8 +57,9 @@ SPDX-License-Identifier: LGPL-2.1-only
   `libtcvm.dylib` SHA-256 `da20f2c557419f42d1ecf0e4885d3f22cad787511c80805ec9a9ac4377e20e96`,
   UUID `7B6D70BD-5507-3877-BE33-64AAE92CDE27`; Launcher UUID
   `F8828975-9080-3CA1-93E9-FD5BB9547386`. The dylib has no DWARF entries and
-  the failure artifact contains no `.ips`, `.crash`, or dSYM, so M2 needs a
-  Release-optimized symbol build and bounded native report capture.
+  the historical failure artifact contains no `.ips`, `.crash`, or dSYM. A
+  later optimized B build has matching dSYMs, but its one LLDB replay did not
+  reproduce the fault.
 - The C failure process record is `exitCode=-11`, `elapsedSeconds=1.023`,
   `markers=[TC_STARTUP_MARKER]`; see `/tmp/macos-worker-context-race/run-c-macos/`.
 - A `47044085809`, B `47044527727`, and C `47044545244` all have matching SDK
@@ -79,8 +82,8 @@ SPDX-License-Identifier: LGPL-2.1-only
    reproduce it, and its successful completion is not proof of absence.
 2. No production correction is justified. The remaining causal comparison and
    repeated LLDB capture require a follow-up hosted run.
-3. Complete final report, commit and push the evidence update, then verify the
-   investigation branch head.
+3. Follow up with the corrected five-replay hosted LLDB path and compare any
+   captured fault with the pre-readiness thread lifecycle.
 
 ## Resume Protocol
 
