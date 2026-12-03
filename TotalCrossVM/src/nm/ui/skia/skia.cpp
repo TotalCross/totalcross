@@ -9,6 +9,15 @@
 #if defined(ANDROID)
 #include <jni.h>
 #include <android/bitmap.h>
+#if defined(TC_ANDROID_EGL_LIFECYCLE_TESTS)
+#include <sys/system_properties.h>
+static bool androidSkiaLifecycleTestProperty(const char *name)
+{
+    char value[PROP_VALUE_MAX];
+    return __system_property_get(name, value) > 0
+        && value[0] == '1' && value[1] == '\0';
+}
+#endif
 #endif
 
 #if TC_GRAPHICS_GLES
@@ -44,6 +53,8 @@
 #include "include/core/SkPathEffect.h"
 #include "include/core/SkGraphics.h"
 #include "include/core/SkSurface.h"
+#include "include/gpu/GrDirectContext.h"
+#include "include/gpu/GrRecordingContext.h"
 #include "include/core/SkString.h"
 #include "include/core/SkTime.h"
 #include "include/core/SkCanvas.h"
@@ -121,14 +132,15 @@ std::vector<std::unique_ptr<SkiaImageSurface>> imageSurfaces;
 
 std::map<std::string, int> typefaceIndexMap;
 
-void initSkia(int w, int h, void * pixels, int pitch, uint32_t pixelformat)
+int32_t initSkia(int w, int h, void * pixels, int pitch, uint32_t pixelformat)
 {
     SKIA_TRACE()
     destroySkiaScreen();
 #if TC_GRAPHICS_SOFTWARE
-    bitmap.installPixels(SkImageInfo::Make(w,
+    if (!bitmap.installPixels(SkImageInfo::Make(w,
                                            h,
-                                           (SkColorType) colorType(pixelformat), kPremul_SkAlphaType), pixels, pitch);
+                                           (SkColorType) colorType(pixelformat), kPremul_SkAlphaType), pixels, pitch))
+        return false;
     canvas = new SkCanvas(bitmap);
 #elif TC_GRAPHICS_GLES
     // To use Skia's GPU backend, a OpenGL context is needed. Skia uses the "Gr" library to abstract
@@ -136,6 +148,8 @@ void initSkia(int w, int h, void * pixels, int pitch, uint32_t pixelformat)
     // a GL context and produce a valid rendertarget out of it for rendering.
     auto interface = GrGLMakeNativeInterface();
     sk_sp<GrDirectContext> grContext(GrDirectContext::MakeGL(interface));
+    if (!grContext)
+        return false;
 
     GLint defaultFBO;
     glGetIntegerv(GL_FRAMEBUFFER_BINDING, &defaultFBO);
@@ -153,8 +167,23 @@ void initSkia(int w, int h, void * pixels, int pitch, uint32_t pixelformat)
     sk_sp<SkSurface> gpuSurface = SkSurface::MakeFromBackendRenderTarget(
         grContext.get(), render_target, kBottomLeft_GrSurfaceOrigin,
         kRGB_888x_SkColorType, nullptr, &surface_props);
+#if defined(ANDROID) && defined(TC_ANDROID_EGL_LIFECYCLE_TESTS)
+    if (androidSkiaLifecycleTestProperty("debug.tcvm.failSkiaSurfaceInit"))
+        gpuSurface.reset();
+#endif
+    if (!gpuSurface)
+    {
+        grContext->releaseResourcesAndAbandonContext();
+        return false;
+    }
 
     SkCanvas *gpuCanvas = gpuSurface->getCanvas();
+    if (!gpuCanvas)
+    {
+        grContext->releaseResourcesAndAbandonContext();
+        gpuSurface.reset();
+        return false;
+    }
 
     // We cache a reference for the surface and canvas for later use.
     surface = gpuSurface;
@@ -175,16 +204,47 @@ void initSkia(int w, int h, void * pixels, int pitch, uint32_t pixelformat)
     backPaint.setAntiAlias(true);
     canvas->clear(SK_ColorWHITE);
     flushSkia();
+    return true;
 }
 
-void destroySkiaScreen()
+enum SkiaScreenCleanupMode
+{
+    kReleaseSkiaScreenWrappers,
+    kReleaseSkiaScreenGpuResources,
+    kAbandonSkiaScreenGpuResources
+};
+
+static void cleanupSkiaScreen(enum SkiaScreenCleanupMode mode)
 {
 #if TC_GRAPHICS_SOFTWARE
     delete canvas;
 #endif
+#if TC_GRAPHICS_GLES
+    GrDirectContext *directContext = surface
+        ? GrAsDirectContext(surface->recordingContext()) : nullptr;
+    if (directContext && mode == kReleaseSkiaScreenGpuResources)
+        directContext->releaseResourcesAndAbandonContext();
+    else if (directContext && mode == kAbandonSkiaScreenGpuResources)
+        directContext->abandonContext();
+#endif
     canvas = nullptr;
     bitmap.reset();
     surface.reset();
+}
+
+void destroySkiaScreen()
+{
+    cleanupSkiaScreen(kReleaseSkiaScreenWrappers);
+}
+
+void releaseSkiaScreenBeforeEglTeardown()
+{
+    cleanupSkiaScreen(kReleaseSkiaScreenGpuResources);
+}
+
+void abandonSkiaScreenBeforeEglTeardown()
+{
+    cleanupSkiaScreen(kAbandonSkiaScreenGpuResources);
 }
 
 void flushSkia()
