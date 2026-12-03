@@ -287,9 +287,12 @@ static bool androidApplySurfaceChange(JNIEnv *env, jobject javaSurface,
    if ((nativeSurfaceChanged && hadGraphics)
          || (!extension->graphicsInitialized && screen.pixels != null))
    {
-      screen.surfaceReady = false;
-      surfaceWillChange = true;
-      return false;
+      if (!initGLES(&screen))
+      {
+         screen.surfaceReady = false;
+         surfaceWillChange = true;
+         return false;
+      }
    }
 
    return true;
