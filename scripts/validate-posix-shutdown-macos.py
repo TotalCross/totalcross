@@ -204,19 +204,71 @@ def run_timeout_case(install, environment, output):
     }
 
 
+def preserve_race_failure(install, output, attempt, failure, started_wall):
+    """Retain the first failure without retrying or changing its result."""
+    output = Path(output)
+    output.mkdir(parents=True, exist_ok=True)
+    for name in ("native-worker-write.bin", "native-worker.sqlite",
+                 "native-worker.sqlite-journal", "native-worker.sqlite-wal",
+                 "native-worker.sqlite-shm"):
+        source = Path(install) / name
+        if source.is_file():
+            shutil.copy2(source, output / name)
+    (output / "failure.json").write_text(
+        json.dumps({"attempt": attempt, "error": str(failure)}, indent=2) + "\n")
+    # Crash reports can be written shortly after the child terminates.
+    # Keep only reports for this synthetic executable, created/updated
+    # during this attempt. Their absence is not proof of a clean exit.
+    time.sleep(3)
+    for root in (Path.home() / "Library/Logs/DiagnosticReports",
+                 Path("/Library/Logs/DiagnosticReports")):
+        for report in root.glob(APP_NAME + "*"):
+            try:
+                if (report.is_file() and report.suffix in (".ips", ".crash")
+                        and report.stat().st_mtime >= started_wall):
+                    destination = output / "crash-reports"
+                    destination.mkdir(exist_ok=True)
+                    shutil.copy2(report, destination / report.name)
+            except OSError as error:
+                print("Could not retain crash report: %s" % error, file=sys.stderr)
+
+
 def run_exit_mode_case(install, mode, environment, output):
     install = Path(install)
     marker = install / ("native-shutdown-" + mode)
     marker.write_text(mode + "\n", encoding="utf-8")
-    log_path = Path(output) / (mode + ".log")
-    with log_path.open("w", encoding="utf-8") as log:
-        started = time.monotonic()
-        process = subprocess.run(
-            [str(install / APP_NAME)], cwd=str(install), env=environment,
-            stdout=log, stderr=subprocess.STDOUT, timeout=120, check=False)
+    output = Path(output)
+    output.mkdir(parents=True, exist_ok=True)
+    log_path = output / (mode + ".log")
+    started = time.monotonic()
+    process = None
+    try:
+        with log_path.open("w", encoding="utf-8") as log:
+            process = subprocess.run(
+                [str(install / APP_NAME)], cwd=str(install), env=environment,
+                stdout=log, stderr=subprocess.STDOUT, timeout=120, check=False)
+    except subprocess.TimeoutExpired:
+        pass
+    finally:
+        marker.unlink(missing_ok=True)
     elapsed = time.monotonic() - started
-    marker.unlink()
     text = log_path.read_text(encoding="utf-8", errors="replace")
+    diagnostic = {
+        "case": mode + "-process",
+        "exitCode": process.returncode if process is not None else None,
+        "timedOut": process is None,
+        "elapsedSeconds": round(elapsed, 3),
+        "markers": [item for item in (
+            "TC_STARTUP_MARKER", "TC_WORKER_READY", "TC_STARTUP_COMPLETE",
+            "TC_ON_EXIT_ENTER", "TC_ON_EXIT_ADMISSION_REJECTED",
+            "TC_ON_EXIT_RELEASE_SENT", "TC_WORKER_RELEASE_OBSERVED",
+            "TC_WORKER_WRITE_COMPLETE", "TC_FINALIZER_RAN") if item in text],
+        "log": str(log_path),
+    }
+    (output / "process.json").write_text(json.dumps(diagnostic, indent=2) + "\n")
+    print(json.dumps(diagnostic, sort_keys=True), flush=True)
+    if process is None:
+        fail("%s exceeded the watchdog; see %s" % (mode, log_path))
     if process.returncode != 0:
         fail("%s exited with code %s; see %s" % (mode, process.returncode, log_path))
     for item in ("TC_WORKER_READY", "TC_WORKER_WRITE_COMPLETE",
@@ -317,6 +369,8 @@ def main():
     parser.add_argument("--output", required=True)
     parser.add_argument("--admission-race-repetitions", type=int, default=1,
                         choices=range(1, 31), metavar="1..30")
+    parser.add_argument("--concurrent-exit-repetitions", type=int, default=1,
+                        choices=range(1, 31), metavar="1..30")
     args = parser.parse_args()
 
     if platform.machine().lower() not in ("arm64", "aarch64"):
@@ -403,28 +457,27 @@ def main():
         "symlink", alias_install / APP_NAME, alias_install, runtime_environment,
         output / "symlink.log"))
     results.append(run_exit_mode_case(install, "worker-exit", runtime_environment, output))
-    results.append(run_exit_mode_case(install, "concurrent-exit", runtime_environment, output))
-    for attempt in range(1, args.admission_race_repetitions + 1):
-        attempt_output = output / "admission-race" / ("%02d" % attempt)
-        try:
-            result = run_admission_race_case(install, runtime_environment, attempt_output)
-        except Exception as failure:
-            # Preserve first failing run, including the existing test's exact
-            # file/SQLite state. Do not retry it away or weaken its assertions.
-            attempt_output.mkdir(parents=True, exist_ok=True)
-            for name in ("native-worker-write.bin", "native-worker.sqlite",
-                         "native-worker.sqlite-journal", "native-worker.sqlite-wal",
-                         "native-worker.sqlite-shm"):
-                source = install / name
-                if source.is_file():
-                    shutil.copy2(source, attempt_output / name)
-            (attempt_output / "failure.json").write_text(
-                json.dumps({"attempt": attempt, "error": str(failure)}, indent=2) + "\n")
-            raise
-        result["attempt"] = attempt
-        (attempt_output / "result.json").write_text(json.dumps(result, indent=2) + "\n")
-        results.append(result)
-        print(json.dumps(result, sort_keys=True), flush=True)
+    for mode, repetitions in (
+            ("concurrent-exit", args.concurrent_exit_repetitions),
+            ("admission-race", args.admission_race_repetitions)):
+        for attempt in range(1, repetitions + 1):
+            attempt_output = output / mode / ("%02d" % attempt)
+            started_wall = time.time()
+            try:
+                if mode == "admission-race":
+                    result = run_admission_race_case(
+                        install, runtime_environment, attempt_output)
+                else:
+                    result = run_exit_mode_case(
+                        install, mode, runtime_environment, attempt_output)
+            except Exception as failure:
+                preserve_race_failure(install, attempt_output, attempt, failure, started_wall)
+                raise
+            result["attempt"] = attempt
+            (attempt_output / "result.json").write_text(
+                json.dumps(result, indent=2) + "\n")
+            results.append(result)
+            print(json.dumps(result, sort_keys=True), flush=True)
     results.append(run_timeout_case(install, runtime_environment, output))
 
     summary = {
