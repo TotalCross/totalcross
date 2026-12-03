@@ -23,6 +23,14 @@ public final class PosixShutdownProbe extends MainWindow {
   private static volatile int churnComplete;
   private static volatile int nestedComplete;
   private static volatile int requestersReady;
+  private static volatile boolean naturalScenarioMode;
+  private static volatile boolean naturalRelease;
+  private static volatile int naturalOuterReady;
+  private static volatile int naturalNestedReady;
+  private static volatile int naturalOuterComplete;
+  private static volatile int naturalNestedComplete;
+  private static volatile boolean naturalIoComplete;
+  private static volatile int naturalAllocationSink;
   private static ShutdownWorker shutdownWorker;
   private static FinalizerSentinel finalizerSentinel;
 
@@ -51,6 +59,12 @@ public final class PosixShutdownProbe extends MainWindow {
         checkSqlite();
         checkJpeg();
       }
+      for (int scenario = 1; scenario <= 5; scenario++) {
+        if (new File(path("native-shutdown-s" + scenario)).exists()) {
+          runNaturalScenario(scenario);
+          return;
+        }
+      }
       runWorkerShutdownProbe();
     } catch (Throwable failure) {
       System.out.println("TC_STARTUP_FAILURE=" + failure.getClass().getName()
@@ -61,17 +75,100 @@ public final class PosixShutdownProbe extends MainWindow {
 
   @Override
   public void onExit() {
-    try {
-      new Thread().start();
-      System.out.println("TC_ON_EXIT_ADMISSION_FAILURE worker-start-was-accepted");
-    } catch (IllegalThreadStateException expected) {
-      System.out.println("TC_ON_EXIT_ADMISSION_REJECTED");
+    if (!naturalScenarioMode) {
+      try {
+        new Thread().start();
+        System.out.println("TC_ON_EXIT_ADMISSION_FAILURE worker-start-was-accepted");
+      } catch (IllegalThreadStateException expected) {
+        System.out.println("TC_ON_EXIT_ADMISSION_REJECTED");
+      }
     }
-    if (!timeoutMode && shutdownWorker != null) {
+    if (!naturalScenarioMode && !timeoutMode && shutdownWorker != null) {
       synchronized (PosixShutdownProbe.class) {
         releaseWorker = true;
       }
       System.out.println("TC_ON_EXIT_RELEASE_SENT");
+    }
+  }
+
+  private void runNaturalScenario(int scenario) throws Exception {
+    final int workers = 8;
+    final boolean nested = scenario == 2 || scenario == 5;
+    final boolean pressure = scenario == 3 || scenario == 5;
+    final boolean io = scenario == 4 || scenario == 5;
+    final String name = "S" + scenario;
+    naturalScenarioMode = true;
+    naturalRelease = false;
+    naturalOuterReady = 0;
+    naturalNestedReady = 0;
+    naturalOuterComplete = 0;
+    naturalNestedComplete = 0;
+    naturalIoComplete = !io;
+    naturalAllocationSink = 0;
+    workerReady = 0;
+    synchronized (PosixShutdownProbe.class) {
+      releaseWorker = false;
+    }
+    shutdownWorker = null;
+    System.out.println("TC_SCENARIO_BEGIN=" + name);
+
+    NaturalScenarioWorker[] scenarioWorkers = new NaturalScenarioWorker[workers];
+    if (io) {
+      shutdownWorker = new ShutdownWorker();
+      shutdownWorker.start();
+    }
+    for (int i = 0; i < workers; i++) {
+      scenarioWorkers[i] = new NaturalScenarioWorker(nested, pressure);
+      scenarioWorkers[i].start();
+    }
+
+    for (int i = 0; i < 10000 && (naturalOuterReady != workers
+        || naturalNestedReady != (nested ? workers : 0)
+        || (io && workerReady == 0)); i++) {
+      Vm.safeSleep(1);
+    }
+    if (naturalOuterReady != workers
+        || naturalNestedReady != (nested ? workers : 0)
+        || (io && workerReady == 0)) {
+      throw new IllegalStateException(name + " workers did not reach the natural-completion barrier");
+    }
+    System.out.println("TC_SCENARIO_WORKERS_READY=" + name + " outer=" + naturalOuterReady
+        + " nested=" + naturalNestedReady + " io=" + workerReady);
+
+    if (pressure) {
+      Vm.gc();
+      System.out.println("TC_SCENARIO_GC_COMPLETE=" + name);
+    }
+    naturalRelease = true;
+    synchronized (PosixShutdownProbe.class) {
+      releaseWorker = true;
+    }
+    for (int i = 0; i < 10000 && (naturalOuterComplete != workers
+        || naturalNestedComplete != (nested ? workers : 0) || !naturalIoComplete); i++) {
+      Vm.safeSleep(1);
+    }
+    if (naturalOuterComplete != workers
+        || naturalNestedComplete != (nested ? workers : 0) || !naturalIoComplete) {
+      throw new IllegalStateException(name + " workers did not complete naturally");
+    }
+    for (int i = 0; i < workers; i++) {
+      awaitNaturalTermination(scenarioWorkers[i], name + " outer worker " + i);
+    }
+    if (io) {
+      awaitNaturalTermination(shutdownWorker, name + " I/O worker");
+    }
+    System.out.println("TC_SCENARIO_WORKERS_COMPLETE=" + name + " outer=" + naturalOuterComplete
+        + " nested=" + naturalNestedComplete + " io=" + (io ? 1 : 0));
+    System.out.println("TC_STARTUP_COMPLETE");
+    MainWindow.exit(0);
+  }
+
+  private static void awaitNaturalTermination(Thread worker, String label) {
+    for (int i = 0; i < 10000 && worker.isAlive(); i++) {
+      Vm.safeSleep(1);
+    }
+    if (worker.isAlive()) {
+      throw new IllegalStateException(label + " did not terminate naturally");
     }
   }
 
@@ -133,8 +230,10 @@ public final class PosixShutdownProbe extends MainWindow {
       SQLiteConnection database = null;
       Statement statement = null;
       try {
-        for (int i = 0; i < 8; i++) {
-          new ChurnWorker().start();
+        if (!naturalScenarioMode) {
+          for (int i = 0; i < 8; i++) {
+            new ChurnWorker().start();
+          }
         }
 
         output = new File(path("native-worker-write.bin"), File.CREATE_EMPTY);
@@ -205,6 +304,69 @@ public final class PosixShutdownProbe extends MainWindow {
         } catch (Throwable closeFailure) {
           System.out.println("TC_WORKER_CLOSE_FAILURE=" + closeFailure.getClass().getName());
         }
+        if (naturalScenarioMode) {
+          naturalIoComplete = true;
+        }
+      }
+    }
+  }
+
+  private static final class NaturalScenarioWorker extends Thread {
+    private final boolean nested;
+    private final boolean pressure;
+
+    NaturalScenarioWorker(boolean nested, boolean pressure) {
+      this.nested = nested;
+      this.pressure = pressure;
+    }
+
+    @Override
+    public void run() {
+      byte[] allocation = new byte[pressure ? 262144 : 1024];
+      allocation[0] = 1;
+      naturalAllocationSink = allocation[0];
+      Thread nestedWorker = null;
+      if (nested) {
+        nestedWorker = new NaturalNestedScenarioWorker(pressure);
+        nestedWorker.start();
+      }
+      synchronized (PosixShutdownProbe.class) {
+        naturalOuterReady++;
+      }
+      while (!naturalRelease) {
+        Vm.sleep(1);
+      }
+      if (nestedWorker != null) {
+        awaitNaturalTermination(nestedWorker, "nested scenario worker");
+      }
+      naturalAllocationSink = allocation[0];
+      synchronized (PosixShutdownProbe.class) {
+        naturalOuterComplete++;
+      }
+    }
+  }
+
+  private static final class NaturalNestedScenarioWorker extends Thread {
+    private final boolean pressure;
+
+    NaturalNestedScenarioWorker(boolean pressure) {
+      this.pressure = pressure;
+    }
+
+    @Override
+    public void run() {
+      byte[] allocation = new byte[pressure ? 262144 : 1024];
+      allocation[0] = 2;
+      naturalAllocationSink = allocation[0];
+      synchronized (PosixShutdownProbe.class) {
+        naturalNestedReady++;
+      }
+      while (!naturalRelease) {
+        Vm.sleep(1);
+      }
+      naturalAllocationSink = allocation[0];
+      synchronized (PosixShutdownProbe.class) {
+        naturalNestedComplete++;
       }
     }
   }

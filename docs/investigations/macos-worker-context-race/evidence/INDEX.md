@@ -32,5 +32,22 @@ comparison because their product revisions differ.
 
 ## Current Investigation
 
-No matched A/B/C run has been recorded yet. See `TEST-MATRIX.md` for pending
-scenarios and `CHECKPOINT.md` for the next action.
+No matched A/B/C run has been recorded yet. The downloaded C failure process
+record is at
+`/tmp/macos-worker-context-race/run-c-macos/concurrent-exit/19/process.json`:
+exit code `-11`, 1.023 seconds, and only `TC_STARTUP_MARKER`. The artifact
+contains no `.ips`, `.crash`, or dSYM.
+
+The canonical C Release build artifact under
+`/tmp/macos-worker-context-race/c-artifacts/macos/` has:
+
+| Image | SHA-256 / UUID | Symbol state |
+|---|---|---|
+| `libtcvm.dylib` | `da20f2c557419f42d1ecf0e4885d3f22cad787511c80805ec9a9ac4377e20e96`; UUID `7B6D70BD-5507-3877-BE33-64AAE92CDE27` | No DWARF entries |
+| `Launcher` | SHA-256 `190ab3a7fab43eb3ac80e814002d02b967a2c4fe8d23f630bffa5c4e480c9a97`; UUID `F8828975-9080-3CA1-93E9-FD5BB9547386` | No matching dSYM retained |
+
+Build provenance identifies source tree C (`2090674b5b500ae3118d61b0ef15872e6521ca0b`);
+the CI merge commit is `5c2c1feeb1f19e9433d031e19d68b949ceb1d408`. This evidence
+confirms the prior release artifact cannot symbolize the failure. See
+`TEST-MATRIX.md` for pending matched scenarios and `CHECKPOINT.md` for the next
+action.

@@ -5,7 +5,50 @@
 name: Native startup regression
 on:
   workflow_call:
+    inputs:
+      variant:
+        description: Exact product revision for the macOS worker-context matrix
+        required: false
+        type: string
+        default: ""
+      m1-matrix:
+        description: Run the controlled S1-S7 comparison on hosted macOS ARM64
+        required: false
+        type: boolean
+        default: false
+      concurrent-exit-repetitions:
+        description: S6 attempts to execute on the hosted macOS ARM64 runner
+        required: false
+        type: number
+        default: 30
+      admission-race-repetitions:
+        description: S7 attempts to execute on the hosted macOS ARM64 runner
+        required: false
+        type: number
+        default: 30
   workflow_dispatch:
+    inputs:
+      variant:
+        description: Exact product revision for the macOS worker-context matrix
+        required: true
+        type: choice
+        options: [A, B, C]
+        default: C
+      concurrent-exit-repetitions:
+        description: S6 attempts to execute on the hosted macOS ARM64 runner
+        required: false
+        type: number
+        default: 30
+      admission-race-repetitions:
+        description: S7 attempts to execute on the hosted macOS ARM64 runner
+        required: false
+        type: number
+        default: 30
+      m1-matrix:
+        description: Run the controlled S1-S7 comparison on hosted macOS ARM64
+        required: false
+        type: boolean
+        default: true
   pull_request:
     branches: [master]
     paths:
@@ -35,9 +78,11 @@ jobs:
     uses: ./.github/workflows/build.yml
     with:
       native-startup-validation: true
+      source-ref: ${{ inputs.variant == 'A' && '6beef491f28c63aa364d3661dd5c37ccff01fb0d' || inputs.variant == 'B' && 'e152abe8bd8c0f76d013b7372e1551a8456421ac' || inputs.variant == 'C' && 'b492090f23d7755f9a92b9268207ed6c591dd284' || github.sha }}
     secrets: inherit
 
   windows-native-runtime:
+    if: ${{ !inputs.m1-matrix }}
     name: Windows Win32 deployed field-array probe
     needs: canonical-native-build
     runs-on: windows-2022
@@ -111,6 +156,7 @@ jobs:
         retention-days: 30
 
   linux-helper-regression:
+    if: ${{ !inputs.m1-matrix }}
     name: Linux fortified helper contract
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -164,6 +210,7 @@ jobs:
         retention-days: 30
 
   linux-native-runtime:
+    if: ${{ !inputs.m1-matrix }}
     name: Linux x86_64 deployed startup and controls
     needs: canonical-native-build
     runs-on: ubuntu-24.04
@@ -345,6 +392,7 @@ jobs:
       run: tar -xzf validation/artifacts/sdk-build/sdk-build.tar.gz -C validation/artifacts/sdk-build
 
     - name: Run deployed macOS startup and symlink smoke
+      if: ${{ !inputs.m1-matrix }}
       run: |
         python3 scripts/validate-native-startup-macos.py \
           --sdk-root validation/artifacts/sdk-build/build/TotalCross \
@@ -353,7 +401,7 @@ jobs:
           --output "${RUNNER_TEMP}/native-startup-macos"
 
     - name: Run macOS long-constant regression when present
-      if: ${{ hashFiles('TotalCrossSDK/src/test/resources/long-constant-runtime/LongConstantNativeProbe.java') != '' }}
+      if: ${{ !inputs.m1-matrix && hashFiles('TotalCrossSDK/src/test/resources/long-constant-runtime/LongConstantNativeProbe.java') != '' }}
       shell: bash
       run: |
         python3 scripts/validate-native-startup-macos.py \
@@ -368,7 +416,7 @@ jobs:
           --output "${RUNNER_TEMP}/long-constant-macos/long-constant-validation.json"
 
     - name: Preserve macOS long-constant evidence
-      if: ${{ always() && hashFiles('TotalCrossSDK/src/test/resources/long-constant-runtime/LongConstantNativeProbe.java') != '' }}
+      if: ${{ always() && !inputs.m1-matrix && hashFiles('TotalCrossSDK/src/test/resources/long-constant-runtime/LongConstantNativeProbe.java') != '' }}
       uses: actions/upload-artifact@v7
       with:
         name: long-constant-macos-runtime-${{ github.sha }}
@@ -376,7 +424,23 @@ jobs:
         if-no-files-found: warn
         retention-days: 30
 
+    - name: Run controlled A/B/C macOS worker-context matrix
+      if: ${{ inputs.m1-matrix }}
+      env:
+        TC_INVESTIGATION_SOURCE_REVISION: ${{ inputs.variant == 'A' && '6beef491f28c63aa364d3661dd5c37ccff01fb0d' || inputs.variant == 'B' && 'e152abe8bd8c0f76d013b7372e1551a8456421ac' || inputs.variant == 'C' && 'b492090f23d7755f9a92b9268207ed6c591dd284' }}
+      run: |
+        python3 scripts/validate-posix-shutdown-macos.py \
+          --sdk-root validation/artifacts/sdk-build/build/TotalCross \
+          --native-root validation/artifacts/macos-arm64 \
+          --java-source TotalCrossSDK/src/test/resources/native-startup/posix-shutdown/PosixShutdownProbe.java \
+          --output "${RUNNER_TEMP}/macos-worker-context-${{ inputs.variant }}" \
+          --m1-matrix \
+          --variant "${{ inputs.variant || 'C' }}" \
+          --concurrent-exit-repetitions "${{ inputs.concurrent-exit-repetitions }}" \
+          --admission-race-repetitions "${{ inputs.admission-race-repetitions }}"
+
     - name: Run deployed macos POSIX worker shutdown
+      if: ${{ !inputs.m1-matrix }}
       run: |
         python3 scripts/validate-posix-shutdown-macos.py \
           --sdk-root validation/artifacts/sdk-build/build/TotalCross \
@@ -390,8 +454,10 @@ jobs:
       if: always()
       uses: actions/upload-artifact@v7
       with:
-        name: posix-shutdown-macos-runtime-${{ github.sha }}
-        path: ${{ runner.temp }}/posix-shutdown-macos
+        name: posix-shutdown-macos-runtime-${{ github.sha }}-${{ inputs.variant || 'standard' }}
+        path: |
+          ${{ runner.temp }}/posix-shutdown-macos
+          ${{ runner.temp }}/macos-worker-context-*
         if-no-files-found: warn
         retention-days: 30
 

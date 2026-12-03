@@ -12,19 +12,45 @@ on:
         required: false
         type: boolean
         default: false
+      worker-context-matrix:
+        description: Run the controlled macOS worker-context comparison on A, B, or C
+        required: false
+        type: boolean
+        default: false
+      variant:
+        description: Exact source configuration for the macOS worker-context comparison
+        required: false
+        type: choice
+        options: [A, B, C]
+        default: C
+      concurrent-exit-repetitions:
+        description: S6 concurrent-exit observations per macOS run
+        required: false
+        type: number
+        default: 30
+      admission-race-repetitions:
+        description: S7 admission-race observations per macOS run
+        required: false
+        type: number
+        default: 30
   push:
     branches: [ master ]
   pull_request:
 
 jobs:
   build:
-    if: ${{ !inputs.field-array-validation }}
+    if: ${{ !inputs.field-array-validation && !inputs.worker-context-matrix }}
     uses: ./.github/workflows/build.yml
     with:
       selective: ${{ github.event_name == 'pull_request' }}
     secrets: inherit
 
   native-startup-regression:
-    if: ${{ inputs.field-array-validation }}
+    if: ${{ inputs.field-array-validation || inputs.worker-context-matrix }}
     uses: ./.github/workflows/native-startup-regression.yml
+    with:
+      variant: ${{ inputs.worker-context-matrix && inputs.variant || '' }}
+      m1-matrix: ${{ inputs.worker-context-matrix }}
+      concurrent-exit-repetitions: ${{ inputs.concurrent-exit-repetitions }}
+      admission-race-repetitions: ${{ inputs.admission-race-repetitions }}
     secrets: inherit

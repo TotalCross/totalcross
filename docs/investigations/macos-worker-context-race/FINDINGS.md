@@ -25,6 +25,11 @@ SPDX-License-Identifier: LGPL-2.1-only
 5. The clean integrated candidate's canonical build passed; its hosted macOS
    deployed runtime failed, while its Linux and Windows runtime controls
    passed.
+6. The failed C process record contains exit code `-11` after 1.023 seconds
+   with only `TC_STARTUP_MARKER`. Its artifact has no crash report or dSYM.
+   The matching canonical C Release dylib has UUID
+   `7B6D70BD-5507-3877-BE33-64AAE92CDE27` but no DWARF entries. M2 therefore
+   requires a symbol-enabled, still-optimized build and fresh failure capture.
 
 ## Source Comparison
 

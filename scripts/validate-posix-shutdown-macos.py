@@ -37,6 +37,15 @@ def sha256(path):
     return digest.hexdigest()
 
 
+def read_build_provenance(root):
+    root = Path(root).resolve()
+    for directory in (root, *root.parents):
+        path = directory / "build-provenance.json"
+        if path.is_file():
+            return json.loads(path.read_text(encoding="utf-8")), path
+    fail("build-provenance.json was not found from " + str(root))
+
+
 def run_logged(command, cwd, environment, log_path, timeout=900):
     log_path = Path(log_path)
     log_path.parent.mkdir(parents=True, exist_ok=True)
@@ -233,6 +242,78 @@ def preserve_race_failure(install, output, attempt, failure, started_wall):
                 print("Could not retain crash report: %s" % error, file=sys.stderr)
 
 
+def run_natural_scenario_case(install, scenario, environment, output):
+    install = Path(install)
+    name = "S%d" % scenario
+    marker = install / ("native-shutdown-s%d" % scenario)
+    marker.write_text(name + "\n", encoding="utf-8")
+    output = Path(output)
+    output.mkdir(parents=True, exist_ok=True)
+    log_path = output / (name + ".log")
+    started = time.monotonic()
+    process = None
+    try:
+        with log_path.open("w", encoding="utf-8") as log:
+            process = subprocess.run(
+                [str(install / APP_NAME)], cwd=str(install), env=environment,
+                stdout=log, stderr=subprocess.STDOUT, timeout=120, check=False)
+    except subprocess.TimeoutExpired:
+        pass
+    finally:
+        marker.unlink(missing_ok=True)
+    elapsed = time.monotonic() - started
+    text = log_path.read_text(encoding="utf-8", errors="replace")
+    expected = [
+        "TC_STARTUP_MARKER",
+        "TC_SCENARIO_BEGIN=" + name,
+        "TC_SCENARIO_WORKERS_READY=" + name,
+        "TC_SCENARIO_WORKERS_COMPLETE=" + name,
+        "TC_STARTUP_COMPLETE",
+    ]
+    if scenario in (3, 5):
+        expected.append("TC_SCENARIO_GC_COMPLETE=" + name)
+    if scenario in (4, 5):
+        expected.append("TC_WORKER_WRITE_COMPLETE")
+    diagnostic = {
+        "case": name,
+        "exitCode": process.returncode if process is not None else None,
+        "timedOut": process is None,
+        "elapsedSeconds": round(elapsed, 3),
+        "markers": [item for item in expected if item in text],
+        "missingMarkers": [item for item in expected if item not in text],
+        "log": str(log_path),
+    }
+    (output / "process.json").write_text(json.dumps(diagnostic, indent=2) + "\n")
+    print(json.dumps(diagnostic, sort_keys=True), flush=True)
+    if process is None:
+        fail("%s exceeded the 120-second watchdog; see %s" % (name, log_path))
+    if process.returncode != 0:
+        fail("%s exited with code %s; see %s" % (name, process.returncode, log_path))
+    if diagnostic["missingMarkers"]:
+        fail("%s is missing markers %s; see %s"
+             % (name, diagnostic["missingMarkers"], log_path))
+    path_line = next((item for item in text.splitlines()
+                      if item.startswith("TC_PATH_MARKER appPath=")), None)
+    path_match = re.fullmatch(r"TC_PATH_MARKER appPath=(.*?) vmPath=(.*)", path_line or "")
+    if not path_match:
+        fail("%s did not report application and VM paths; see %s" % (name, log_path))
+    app_path, vm_path = path_match.groups()
+    expected_path = os.path.realpath(install)
+    if os.path.realpath(app_path) != expected_path or os.path.realpath(vm_path) != expected_path:
+        fail("%s discovered unexpected appPath=%r or vmPath=%r"
+             % (name, app_path, vm_path))
+    if scenario in (4, 5):
+        verify_worker_persistence(install)
+    return {
+        "case": name,
+        "status": "passed",
+        "exitCode": process.returncode,
+        "elapsedSeconds": round(elapsed, 3),
+        "fileAndSqlitePersistence": scenario in (4, 5),
+        "log": str(log_path),
+    }
+
+
 def run_exit_mode_case(install, mode, environment, output):
     install = Path(install)
     marker = install / ("native-shutdown-" + mode)
@@ -280,6 +361,7 @@ def run_exit_mode_case(install, mode, environment, output):
     verify_worker_persistence(install)
     return {
         "case": mode,
+        "status": "passed",
         "exitCode": process.returncode,
         "elapsedSeconds": round(elapsed, 3),
         "fileAndSqlitePersistence": True,
@@ -287,13 +369,14 @@ def run_exit_mode_case(install, mode, environment, output):
     }
 
 
-def run_admission_race_case(install, environment, output):
+def run_admission_race_case(install, environment, output, variant="C"):
     marker = Path(install) / "native-shutdown-admission-race"
     marker.write_text("race\n", encoding="utf-8")
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
     log_path = output / "admission-race.log"
     started = time.monotonic()
+    started_wall = time.time()
     process = None
     try:
         with log_path.open("w", encoding="utf-8") as log:
@@ -316,6 +399,7 @@ def run_admission_race_case(install, environment, output):
     )
     diagnostic = {
         "case": "admission-race-process",
+        "variant": variant,
         "exitCode": process.returncode if process is not None else None,
         "timedOut": process is None,
         "elapsedSeconds": round(elapsed, 3),
@@ -326,6 +410,25 @@ def run_admission_race_case(install, environment, output):
     print(json.dumps(diagnostic, sort_keys=True), flush=True)
     if process is None:
         fail("admission race process exceeded the 30-second watchdog; see %s" % log_path)
+    if variant == "A":
+        # A predates the closed-admission contract. Preserve its process result
+        # and markers without making B/C shutdown semantics an A assertion.
+        baseline_failure = process.returncode != 0
+        if baseline_failure:
+            preserve_race_failure(
+                install, output, 1,
+                "A admission-race process exited with code %s" % process.returncode,
+                started_wall,
+            )
+        return {
+            "case": "admission-race",
+            "status": ("observed-native-failure" if baseline_failure
+                       else "observed-without-admission-contract"),
+            "exitCode": process.returncode,
+            "elapsedSeconds": round(elapsed, 3),
+            "markers": diagnostic["markers"],
+            "log": str(log_path),
+        }
     if "TC_ADMISSION_RACE_REJECTED" not in text:
         fail("admission race did not observe closed-gate rejection; see %s" % log_path)
     if "TC_ON_EXIT_ADMISSION_REJECTED" not in text or "TC_ON_EXIT_RELEASE_SENT" not in text:
@@ -354,11 +457,86 @@ def run_admission_race_case(install, environment, output):
         fail("admission race exited with code %s; see %s" % (process.returncode, log_path))
     return {
         "case": "admission-race",
+        "status": "passed",
         "exitCode": process.returncode,
         "elapsedSeconds": round(elapsed, 3),
         "outcome": outcome,
         "log": str(log_path),
     }
+
+
+def run_m1_matrix(install, variant, environment, output,
+                  concurrent_repetitions=1, admission_repetitions=1):
+    """Collect S1-S7 observations without imposing B/C admission rules on A."""
+    output = Path(output)
+    output.mkdir(parents=True, exist_ok=True)
+    results = []
+
+    def record_observation(name, attempt_output, operation):
+        started_wall = time.time()
+        try:
+            result = operation()
+        except Exception as failure:
+            attempt_match = re.search(r"attempt-(\d+)$", name)
+            attempt = int(attempt_match.group(1)) if attempt_match else 1
+            preserve_race_failure(install, attempt_output, attempt, failure, started_wall)
+            process_path = Path(attempt_output) / "process.json"
+            if process_path.is_file():
+                result = json.loads(process_path.read_text(encoding="utf-8"))
+            else:
+                result = {"case": name, "log": None}
+            result["case"] = name
+            result["status"] = "observed-failure"
+            result["error"] = str(failure)
+        results.append(result)
+        print(json.dumps(result, sort_keys=True), flush=True)
+
+    for scenario in range(1, 6):
+        attempt_output = output / ("S%d" % scenario)
+        record_observation(
+            "S%d" % scenario,
+            attempt_output,
+            lambda scenario=scenario, attempt_output=attempt_output:
+                run_natural_scenario_case(install, scenario, environment, attempt_output),
+        )
+
+    for attempt in range(1, concurrent_repetitions + 1):
+        attempt_output = output / "S6" / ("%02d" % attempt)
+        record_observation(
+            "S6-attempt-%02d" % attempt,
+            attempt_output,
+            lambda attempt_output=attempt_output:
+                run_exit_mode_case(install, "concurrent-exit", environment, attempt_output),
+        )
+
+    for attempt in range(1, admission_repetitions + 1):
+        attempt_output = output / "S7" / ("%02d" % attempt)
+        record_observation(
+            "S7-attempt-%02d" % attempt,
+            attempt_output,
+            lambda attempt_output=attempt_output:
+                run_admission_race_case(install, environment, attempt_output, variant),
+        )
+
+    summary = {
+        "status": "observations-collected",
+        "variant": variant,
+        "sourceRevision": os.environ.get("TC_INVESTIGATION_SOURCE_REVISION"),
+        "concurrentExitRepetitions": concurrent_repetitions,
+        "admissionRaceRepetitions": admission_repetitions,
+        "cases": results,
+    }
+    (output / "m1-summary.json").write_text(
+        json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps({
+        "status": summary["status"],
+        "variant": variant,
+        "caseCount": len(results),
+        "observedFailures": sum(1 for item in results
+                                if item.get("status") in
+                                ("observed-failure", "observed-native-failure")),
+    }, sort_keys=True), flush=True)
+    return summary
 
 
 def main():
@@ -371,6 +549,9 @@ def main():
                         choices=range(1, 31), metavar="1..30")
     parser.add_argument("--concurrent-exit-repetitions", type=int, default=1,
                         choices=range(1, 31), metavar="1..30")
+    parser.add_argument("--m1-matrix", action="store_true",
+                        help="run natural scenarios S1-S5, concurrent exit S6, and admission race S7")
+    parser.add_argument("--variant", choices=("A", "B", "C"), default="C")
     args = parser.parse_args()
 
     if platform.machine().lower() not in ("arm64", "aarch64"):
@@ -384,6 +565,16 @@ def main():
         fail("Java startup probe source does not exist: " + str(java_source))
     runtime_source = native / "libtcvm.dylib"
     launcher_source = native / "Launcher"
+    native_provenance, native_provenance_path = read_build_provenance(native)
+    sdk_provenance, sdk_provenance_path = read_build_provenance(sdk)
+    expected_source_revision = os.environ.get("TC_INVESTIGATION_SOURCE_REVISION")
+    if expected_source_revision:
+        for kind, provenance in (("macOS native", native_provenance),
+                                 ("SDK", sdk_provenance)):
+            actual = provenance.get("source", {}).get("commit")
+            if actual != expected_source_revision:
+                fail("%s artifact source %s differs from expected %s"
+                     % (kind, actual, expected_source_revision))
 
     runtime_destination = sdk / "dist/vm/macos/libtcvm.dylib"
     launcher_destination = sdk / "etc/launchers/macos/Launcher"
@@ -446,6 +637,31 @@ def main():
     runtime_environment = environment.copy()
     runtime_environment.pop("DYLD_LIBRARY_PATH", None)
     runtime_environment.pop("DYLD_INSERT_LIBRARIES", None)
+    if args.m1_matrix:
+        os.environ["TC_INVESTIGATION_SOURCE_REVISION"] = os.environ.get(
+            "TC_INVESTIGATION_SOURCE_REVISION", "unspecified")
+        matrix_summary = run_m1_matrix(
+            install,
+            args.variant,
+            runtime_environment,
+            output / "m1-matrix",
+            concurrent_repetitions=args.concurrent_exit_repetitions,
+            admission_repetitions=args.admission_race_repetitions,
+        )
+        matrix_summary["identities"] = {
+            "sourceRevision": os.environ.get("TC_INVESTIGATION_SOURCE_REVISION"),
+            "nativeLibrarySha256": sha256(runtime_source),
+            "deployedLibrarySha256": sha256(runtime_destination_install),
+            "nativeLauncherSha256": sha256(launcher_source),
+            "sdkJarSha256": sha256(sdk_jar),
+            "nativeProvenancePath": str(native_provenance_path),
+            "nativeProvenance": native_provenance,
+            "sdkProvenancePath": str(sdk_provenance_path),
+            "sdkProvenance": sdk_provenance,
+        }
+        (output / "m1-matrix" / "m1-summary.json").write_text(
+            json.dumps(matrix_summary, indent=2) + "\n", encoding="utf-8")
+        return
     results = [verify_runtime_output(
         "normal-path", executable, install, runtime_environment, output / "normal.log")]
 

@@ -23,6 +23,11 @@ on:
         required: false
         type: boolean
         default: false
+      source-ref:
+        description: Build from this commit instead of the calling workflow revision
+        required: false
+        type: string
+        default: ""
 
 env:
   SQLITE3_GITHUB_TOKEN: ${{ secrets.SQLITE3_GITHUB_TOKEN }}
@@ -41,12 +46,19 @@ jobs:
     runs-on: ubuntu-22.04
     outputs:
       scope: ${{ steps.select_build_scope.outputs.scope }}
+      source-commit: ${{ steps.source_identity.outputs.commit }}
 
     steps:
     - name: Checkout source code
       uses: actions/checkout@v6
       with:
         fetch-depth: 0
+        ref: ${{ inputs.source-ref || github.sha }}
+
+    - name: Record source revision
+      id: source_identity
+      shell: bash
+      run: printf 'commit=%s\n' "$(git rev-parse HEAD)" >> "${GITHUB_OUTPUT}"
 
     - name: Validate provenance scripts
       run: |
@@ -108,7 +120,7 @@ jobs:
       with:
         event-name: ${{ github.event_name }}
         push-before: ${{ github.event.before }}
-        push-after: ${{ github.sha }}
+        push-after: ${{ steps.source_identity.outputs.commit }}
         pr-base-sha: ${{ github.event.pull_request.base.sha }}
         pr-head-sha: ${{ github.event.pull_request.head.sha }}
 
@@ -136,7 +148,9 @@ jobs:
                 "schemaVersion": 1,
                 "repository": os.environ["GITHUB_REPOSITORY"],
                 "source": {
-                    "commit": os.environ["GITHUB_SHA"],
+                    "commit": subprocess.check_output(
+                        ["git", "rev-parse", "HEAD"], text=True
+                    ).strip(),
                     "tree": subprocess.check_output(
                         ["git", "rev-parse", "HEAD^{tree}"], text=True
                     ).strip(),

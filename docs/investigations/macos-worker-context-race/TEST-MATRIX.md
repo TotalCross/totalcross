@@ -36,3 +36,11 @@ ordered markers, output bytes, and SQLite integrity. Missing readiness markers
 must be retained as a pre-readiness failure; do not assert a shutdown contract
 that was never reached. For S1–S5, wait for natural completion before asking
 the app to exit.
+
+The shared probe source is compiled once per hosted job against the SDK built
+from the selected product revision; the deployed VM and Launcher come from the
+same canonical build. Build provenance must match the exact selected A/B/C
+commit for both SDK and native artifacts. S1–S5 each run once, followed by the
+requested S6/S7 repetitions. S7 on A records behavior without enforcing the
+closed-admission contract. All rows remain `NOT_RUN` until the hosted results
+and their artifact identities are reviewed.

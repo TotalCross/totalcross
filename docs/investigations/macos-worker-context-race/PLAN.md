@@ -32,8 +32,11 @@ when a controlled comparison and causal evidence support it.
 
 - [x] (2026-12-03T03:52Z) Read both PR discussions, fetched the clean integrated
   head, and created the isolated investigation worktree.
-- [ ] M1: identify the exact reproducer and compare A/B/C source and build
-  inputs; establish the first controlled hosted macOS outcomes.
+- [x] (2026-12-03T05:25Z) Added shared S1-S5 natural-completion scenarios,
+  exact A/B/C source selection in canonical builds, and a branch-only hosted
+  dispatch path. M1 scenarios are implemented; no matched hosted run has been
+  dispatched yet.
+- [ ] M1: verify dispatch inputs and establish controlled hosted macOS outcomes.
 - [ ] M2/M3: capture a matching native stack and test candidate lifecycle
   hypotheses with bounded, release-optimization-preserving diagnostics.
 - [ ] M4/M5: implement only if cause is established; validate the uncorrected
@@ -41,8 +44,9 @@ when a controlled comparison and causal evidence support it.
 - [ ] M6: finish classifications, recommendations, documentation, commit, push,
   and remote-head verification.
 
-Budget began 2026-12-03T03:52Z; stop new experiments by 05:12Z and reserve the
-last ten minutes for closeout. Total execution must remain within 90 minutes.
+Budget reset after the task correction at 2026-12-03T04:52:19Z; stop new
+experiments by 06:12:19Z and reserve the final ten minutes for closeout. The
+hard limit is 06:22:19Z.
 
 ## Current Architecture and Scope
 
@@ -81,12 +85,12 @@ contract. Use the first divergence to choose further instrumentation.
 ### M2 — Native Failure Capture
 
 Use only hosted macOS ARM64 runners for native execution. Preserve Release
-optimization. Add a bounded LLDB batch capture for a reproducible failure,
-including all thread backtraces, registers, fault address, loaded images, and
-matching executable/VM UUIDs. Keep a normal Release run as a control. Try
-AddressSanitizer only if a cheap workflow preflight shows that the canonical
-build can preserve matching symbols within budget. Do not attach to unrelated
-processes.
+optimization and add `-g` plus matching dSYM generation to an optional
+diagnostic build. Add bounded crash-report retention or LLDB capture for a
+reproducible failure, including all thread backtraces, registers, fault address,
+loaded images, and matching executable/VM UUIDs. Keep normal Release as a
+control. Try AddressSanitizer only if a cheap workflow preflight shows it is
+feasible within budget. Do not attach to unrelated processes.
 
 ### M3 — Causal Comparison
 
@@ -138,6 +142,10 @@ modify issues, change PR readiness, or publish a release.
 - Decision: native desktop execution and builds run only on hosted macOS CI;
   local source inspection and script preflight remain allowed. Date:
   2026-12-03.
+- Decision: keep test inputs and the same compiled Java probe on branch C while
+  selecting only A/B/C product artifacts through the reusable canonical build;
+  source identity is checked from both SDK and native build provenance. Date:
+  2026-12-03.
 
 ## Validation and Acceptance
 
@@ -150,8 +158,8 @@ same-reproducer failure/pass comparison and normal Release validation.
 
 ## Risks and Open Questions
 
-- Can the current hosted macOS artifact preserve dSYM/DWARF for the exact
-  `tcvm` or launcher executable?
+- Can an optimized `-g` build plus `dsymutil` produce matching dSYM artifacts
+  quickly enough on the hosted macOS runner?
 - Does SIGSEGV C share any mechanism with the admission-race and SIGBUS-like
   failures, given both earlier crashes occurred before worker readiness?
 - Does the clean integration contain any production change beyond the POSIX

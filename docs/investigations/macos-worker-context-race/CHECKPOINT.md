@@ -14,9 +14,13 @@ SPDX-License-Identifier: LGPL-2.1-only
   `2090674b5b500ae3118d61b0ef15872e6521ca0b`.
 - Initial worktree was clean. Root master has unrelated untracked `.agent/state`
   files; leave them untouched.
-- No product or diagnostic edits have been made yet.
-- Time budget: started 2026-12-03T03:52Z; stop experiments by 05:12Z; hard
-  limit 05:22Z.
+- The M1 test harness and branch-only workflow dispatch path are implemented
+  but not yet committed or run. The probe adds S1-S5 natural-completion cases;
+  the hosted runner records S6 concurrent exits and S7 admission races. One
+  shared probe source is compiled against SDK and VM artifacts built from exact
+  A/B/C revisions. No production lifecycle source is changed.
+- Time budget reset after the task correction: started 2026-12-03T04:52:19Z;
+  stop experiments by 06:12:19Z; hard limit 06:22:19Z.
 
 ## Evidence In Hand
 
@@ -33,17 +37,26 @@ SPDX-License-Identifier: LGPL-2.1-only
   the clean integrated macOS runtime job; Linux and Windows runtime controls
   passed on that run.
 - Exact revisions and artifact digests are in `evidence/INDEX.md`.
+- The canonical C Release artifacts match the downloaded run artifact:
+  `libtcvm.dylib` SHA-256 `da20f2c557419f42d1ecf0e4885d3f22cad787511c80805ec9a9ac4377e20e96`,
+  UUID `7B6D70BD-5507-3877-BE33-64AAE92CDE27`; Launcher UUID
+  `F8828975-9080-3CA1-93E9-FD5BB9547386`. The dylib has no DWARF entries and
+  the failure artifact contains no `.ips`, `.crash`, or dSYM, so M2 needs a
+  Release-optimized symbol build and bounded native report capture.
+- The C failure process record is `exitCode=-11`, `elapsedSeconds=1.023`,
+  `markers=[TC_STARTUP_MARKER]`; see `/tmp/macos-worker-context-race/run-c-macos/`.
 
 ## Next Actions
 
-1. Inspect the original `PosixShutdownProbe.java`, both platform validators,
-   and the C test/workflow changes before designing scenario selectors.
-2. Confirm POSIX production commit `e152abe8bd8c0f76d013b7372e1551a8456421ac`
-   is parented directly on baseline `6beef491f28c63aa364d3661dd5c37ccff01fb0d`.
-3. Determine a canonical hosted dispatch route for A/B/C without building
-   desktop code locally or creating a PR.
-4. Run the highest-information small comparison first; capture status and time
-   before marker assertions, then preserve raw logs and any crash reports.
+1. Finish review and focused checks for the new M1 harness and source-ref build
+   selection; commit and push the checkpoint.
+2. Dispatch the hosted A/B/C comparison only through the investigation branch's
+   manual Merge flow route, and verify the run picked the intended inputs before
+   running the full matrix.
+3. Add Release-optimized DWARF/dSYM generation and bounded crash report capture
+   for M2, keeping the ordinary Release build as control.
+4. Compare first-divergence and native fault evidence; make no product change
+   without a causal ordering trace.
 
 ## Resume Protocol
 
