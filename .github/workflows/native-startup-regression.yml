@@ -248,7 +248,8 @@ jobs:
           --sdk-root validation/artifacts/sdk-build/build/TotalCross \
           --native-root validation/artifacts/macos-arm64 \
           --java-source TotalCrossSDK/src/test/resources/native-startup/posix-shutdown/PosixShutdownProbe.java \
-          --output "${RUNNER_TEMP}/posix-shutdown-macos"
+          --output "${RUNNER_TEMP}/posix-shutdown-macos" \
+          --admission-race-repetitions 30
 
     - name: Preserve macOS POSIX shutdown evidence
       if: always()
