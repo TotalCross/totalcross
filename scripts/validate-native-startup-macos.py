@@ -18,6 +18,10 @@ import sys
 
 
 APP_NAME = "LinuxStartupProbe"
+EXPECTED_FAILURE = (
+    "TC_STARTUP_FAILURE=java.lang.IllegalStateException:"
+    "field array mismatch: forced failure propagation control"
+)
 
 
 def fail(message):
@@ -70,7 +74,7 @@ def native_directory(root):
     return matches[0]
 
 
-def verify_runtime_output(name, executable, install, environment, log_path):
+def verify_runtime_output(name, executable, install, environment, log_path, long_constant_probe=False):
     log_path = Path(log_path)
     with log_path.open("w", encoding="utf-8") as log:
         process = subprocess.run(
@@ -87,7 +91,10 @@ def verify_runtime_output(name, executable, install, environment, log_path):
         fail("%s exited with code %s; see %s" % (name, process.returncode, log_path))
     if re.search(r"buffer overflow detected|SIGABRT|SIGSEGV|Segmentation fault", output, re.I):
         fail("%s emitted an abort or buffer-overflow diagnostic; see %s" % (name, log_path))
-    for marker in ("TC_STARTUP_MARKER", "TC_STARTUP_COMPLETE"):
+    required_markers = (("TC_STARTUP_MARKER", "TC_LONG_CONSTANT_PROBE_COMPLETE")
+                        if long_constant_probe else
+                        ("TC_STARTUP_MARKER", "TC_FIELD_ARRAY_PASS", "TC_STARTUP_COMPLETE"))
+    for marker in required_markers:
         if marker not in output:
             fail("%s is missing %s; see %s" % (name, marker, log_path))
     line = next((item for item in output.splitlines()
@@ -110,13 +117,48 @@ def verify_runtime_output(name, executable, install, environment, log_path):
     return result
 
 
+def verify_failure_control(executable, install, environment, log_path):
+    install = Path(install)
+    trigger = install / "tc-field-array-force-failure.txt"
+    marker = install / "tc-field-array-pass.txt"
+    trigger.write_text("force failure propagation check\n", encoding="utf-8")
+    if marker.exists():
+        marker.unlink()
+    log_path = Path(log_path)
+    try:
+        with log_path.open("w", encoding="utf-8") as log:
+            process = subprocess.run(
+                [str(executable)], cwd=str(install), env=environment,
+                stdout=log, stderr=subprocess.STDOUT, timeout=120, check=False,
+            )
+    finally:
+        if trigger.exists():
+            trigger.unlink()
+    output = log_path.read_text(encoding="utf-8", errors="replace")
+    if process.returncode == 0 or EXPECTED_FAILURE not in output:
+        fail("forced macOS assertion did not propagate as a failure; see %s" % log_path)
+    if "TC_STARTUP_COMPLETE" in output or marker.exists():
+        fail("forced macOS assertion emitted a completion marker")
+    if re.search(r"buffer overflow detected|SIGABRT|SIGSEGV|Segmentation fault", output, re.I):
+        fail("forced macOS assertion emitted a native failure diagnostic")
+    result = {"case": "failure-control", "exitCode": process.returncode,
+              "completionMarkerPresent": False, "log": str(log_path)}
+    print(json.dumps(result, sort_keys=True))
+    return result
+
+
 def main():
+    global APP_NAME
     parser = argparse.ArgumentParser()
     parser.add_argument("--sdk-root", required=True)
     parser.add_argument("--native-root", required=True)
     parser.add_argument("--java-source", required=True)
     parser.add_argument("--output", required=True)
+    parser.add_argument("--long-constant-probe", action="store_true",
+                        help="Deploy the independent long-constant regression instead of the field-array probe")
     args = parser.parse_args()
+    if args.long_constant_probe:
+        APP_NAME = "LongConstantNativeProbe"
 
     if platform.machine().lower() not in ("arm64", "aarch64"):
         fail("native macOS startup smoke requires an ARM64 runner")
@@ -192,7 +234,7 @@ def main():
     runtime_environment.pop("DYLD_LIBRARY_PATH", None)
     runtime_environment.pop("DYLD_INSERT_LIBRARIES", None)
     results = [verify_runtime_output(
-        "normal-path", executable, install, runtime_environment, output / "normal.log")]
+        "normal-path", executable, install, runtime_environment, output / "normal.log", args.long_constant_probe)]
 
     alias_parent = output / "paths/symlink"
     alias_parent.mkdir(parents=True, exist_ok=True)
@@ -200,7 +242,11 @@ def main():
     alias_install.symlink_to(install, target_is_directory=True)
     results.append(verify_runtime_output(
         "symlink", alias_install / APP_NAME, alias_install, runtime_environment,
-        output / "symlink.log"))
+        output / "symlink.log", args.long_constant_probe))
+    failure_control = None
+    if not args.long_constant_probe:
+        failure_control = verify_failure_control(
+            executable, install, runtime_environment, output / "failure-control.log")
 
     summary = {
         "status": "passed",
@@ -210,6 +256,7 @@ def main():
         "nativeLauncherSha256": sha256(launcher_source),
         "linkage": linkage.stdout.strip(),
         "cases": results,
+        "failureControl": failure_control,
     }
     (output / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
     print(json.dumps({"status": summary["status"], "caseCount": len(results)}, sort_keys=True))

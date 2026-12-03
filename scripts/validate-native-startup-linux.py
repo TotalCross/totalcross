@@ -26,6 +26,10 @@ REQUIRED_CONTROL_MARKERS = (
     "TC_SQLITE_CONTROL_PASS integrity_check=ok",
     "TC_JPEG_CONTROL_PASS width=8 height=8",
 )
+EXPECTED_FAILURE = (
+    "TC_STARTUP_FAILURE=java.lang.IllegalStateException:"
+    "field array mismatch: forced failure propagation control"
+)
 
 
 def fail(message):
@@ -120,7 +124,40 @@ def scenario_installations(base, executable, output):
         yield name, install, launch_path, relative, path_length
 
 
-def run_case(name, install, launch_path, relative, path_length, output):
+def run_failure_control(install, executable, output):
+    install = Path(install)
+    trigger = install / "tc-field-array-force-failure.txt"
+    marker = install / "tc-field-array-pass.txt"
+    trigger.write_text("force failure propagation check\n", encoding="utf-8")
+    if marker.exists():
+        marker.unlink()
+    environment = os.environ.copy()
+    environment["LD_LIBRARY_PATH"] = str(install)
+    environment.pop("LD_PRELOAD", None)
+    log_path = Path(output) / "failure-control.log"
+    try:
+        with log_path.open("w", encoding="utf-8") as log:
+            process = subprocess.run(
+                ["xvfb-run", "-a", "env", str(executable)],
+                cwd=str(install), env=environment,
+                stdout=log, stderr=subprocess.STDOUT, text=True,
+                timeout=120, check=False,
+            )
+    finally:
+        if trigger.exists():
+            trigger.unlink()
+    text = log_path.read_text(encoding="utf-8", errors="replace")
+    if process.returncode == 0 or EXPECTED_FAILURE not in text:
+        fail("forced Linux assertion did not propagate as a failure; see %s" % log_path)
+    if "TC_STARTUP_COMPLETE" in text or marker.exists():
+        fail("forced Linux assertion emitted a completion marker")
+    if re.search(r"buffer overflow detected|SIGABRT|SIGSEGV|Segmentation fault", text, re.I):
+        fail("forced Linux assertion emitted a native failure diagnostic")
+    return {"exitCode": process.returncode, "completionMarkerPresent": False,
+            "log": str(log_path)}
+
+
+def run_case(name, install, launch_path, relative, path_length, output, long_constant_probe=False):
     environment = os.environ.copy()
     environment["LD_LIBRARY_PATH"] = str(install)
     environment.pop("LD_PRELOAD", None)
@@ -143,9 +180,13 @@ def run_case(name, install, launch_path, relative, path_length, output):
         fail("%s exited with code %s; see %s" % (name, process.returncode, log_path))
     if re.search(r"buffer overflow detected|SIGABRT|SIGSEGV|Segmentation fault", text, re.I):
         fail("%s emitted an abort or buffer-overflow diagnostic; see %s" % (name, log_path))
-    for marker in REQUIRED_STARTUP_MARKERS:
+    required_markers = (("TC_STARTUP_MARKER", "TC_LONG_CONSTANT_PROBE_COMPLETE")
+                        if long_constant_probe else REQUIRED_STARTUP_MARKERS)
+    for marker in required_markers:
         if marker not in text:
             fail("%s is missing %s; see %s" % (name, marker, log_path))
+    if not long_constant_probe and "TC_FIELD_ARRAY_PASS" not in text:
+        fail("%s is missing TC_FIELD_ARRAY_PASS; see %s" % (name, log_path))
 
     path_line = next((line for line in text.splitlines()
                       if line.startswith("TC_PATH_MARKER appPath=")), None)
@@ -161,7 +202,7 @@ def run_case(name, install, launch_path, relative, path_length, output):
     if os.path.realpath(vm_path) != expected_directory:
         fail("%s discovered vmPath=%r, expected %r" % (name, vm_path, expected_directory))
 
-    controls_expected = True
+    controls_expected = not long_constant_probe
     if controls_expected:
         for marker in REQUIRED_CONTROL_MARKERS:
             if marker not in text:
@@ -177,6 +218,8 @@ def run_case(name, install, launch_path, relative, path_length, output):
         "downstreamControls": controls_expected,
         "log": str(log_path),
     }
+    if not long_constant_probe and name == "normal-path":
+        result["failureControl"] = run_failure_control(install, launch_path, output)
     print(json.dumps(result, sort_keys=True))
     return result
 
@@ -309,30 +352,39 @@ def run_png_regression(args, output, native_dir):
 
 
 def main():
+    global APP_NAME
     parser = argparse.ArgumentParser()
     parser.add_argument("--sdk-root", required=True)
     parser.add_argument("--native-root", required=True)
     parser.add_argument("--investigation-root", required=True)
     parser.add_argument("--java-source", required=True)
     parser.add_argument("--jpeg-fixture", required=True)
-    parser.add_argument("--png-regression-source", required=True)
-    parser.add_argument("--png-fixture-dir", required=True)
+    parser.add_argument("--png-regression-source")
+    parser.add_argument("--png-fixture-dir")
     parser.add_argument("--output", required=True)
+    parser.add_argument("--long-constant-probe", action="store_true",
+                        help="Deploy the independent long-constant regression instead of the field-array probe")
     args = parser.parse_args()
+    if args.long_constant_probe:
+        APP_NAME = "LongConstantNativeProbe"
+        if args.png_regression_source or args.png_fixture_dir:
+            parser.error("PNG options are not applicable to the long-constant probe")
+    elif not (args.png_regression_source and args.png_fixture_dir):
+        parser.error("the common startup probe requires both PNG regression options")
 
     output = Path(args.output).resolve()
     output.mkdir(parents=True, exist_ok=True)
     install, executable, native_lib, native_launcher = prepare_install(args)
-    results = [run_case(*case, output) for case in
+    results = [run_case(*case, output, args.long_constant_probe) for case in
                scenario_installations(install, executable, output)]
-    png_result = run_png_regression(args, output, native_directory(args.native_root))
     summary = {
         "status": "passed",
         "nativeLibrarySha256": sha256(native_lib),
         "nativeLauncherSha256": sha256(native_launcher),
         "cases": results,
-        "pngRegression": png_result,
     }
+    if not args.long_constant_probe:
+        summary["pngRegression"] = run_png_regression(args, output, native_directory(args.native_root))
     (output / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
     print(json.dumps({"status": summary["status"], "caseCount": len(results)}, sort_keys=True))
 
