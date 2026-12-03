@@ -19,13 +19,13 @@ on:
       concurrent-exit-repetitions:
         description: S6 attempts to execute on the hosted macOS ARM64 runner
         required: false
-        type: number
-        default: 30
+        type: string
+        default: "30"
       admission-race-repetitions:
         description: S7 attempts to execute on the hosted macOS ARM64 runner
         required: false
-        type: number
-        default: 30
+        type: string
+        default: "30"
   workflow_dispatch:
     inputs:
       variant:

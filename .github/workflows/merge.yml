@@ -51,6 +51,6 @@ jobs:
     with:
       variant: ${{ inputs.worker-context-matrix && inputs.variant || '' }}
       m1-matrix: ${{ inputs.worker-context-matrix }}
-      concurrent-exit-repetitions: ${{ inputs.concurrent-exit-repetitions }}
-      admission-race-repetitions: ${{ inputs.admission-race-repetitions }}
+      concurrent-exit-repetitions: ${{ format('{0}', inputs.concurrent-exit-repetitions) }}
+      admission-race-repetitions: ${{ format('{0}', inputs.admission-race-repetitions) }}
     secrets: inherit
