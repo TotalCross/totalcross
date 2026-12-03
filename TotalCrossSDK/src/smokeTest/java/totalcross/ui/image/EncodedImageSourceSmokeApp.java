@@ -6,7 +6,6 @@ package totalcross.ui.image;
 
 import totalcross.io.ByteArrayStream;
 import totalcross.io.File;
-import totalcross.io.FileNotFoundException;
 import totalcross.io.IllegalArgumentIOException;
 import totalcross.ui.MainWindow;
 
@@ -183,7 +182,7 @@ public class EncodedImageSourceSmokeApp extends MainWindow {
     smokePhase("tcz-images-checked");
 
     try {
-      missingFile = missingImageUsesFileError();
+      missingFile = missingImageUsesImageException();
     } catch (Throwable failure) {
       error = appendFailure(error, failure);
     }
@@ -288,7 +287,7 @@ public class EncodedImageSourceSmokeApp extends MainWindow {
           && totalcross.sys.Vm.getFile("runtime-image-string-fallback.jpg") == null;
       pngResult = filesystemRoundTrip("runtime-image-string-fallback.png", false);
       jpegResult = filesystemRoundTrip("runtime-image-string-fallback.jpg", true);
-      missingFile = missingImageUsesFileError();
+      missingFile = missingImageUsesImageException();
       invalidFilesystemFile = invalidFilesystemImageFails();
       absoluteFilesystemPath = filesystemRoundTrip(
           totalcross.sys.Convert.appendPath(totalcross.sys.Settings.appPath,
@@ -469,14 +468,14 @@ public class EncodedImageSourceSmokeApp extends MainWindow {
     return rejected;
   }
 
-  private static boolean missingImageUsesFileError() throws Exception {
+  private static boolean missingImageUsesImageException() throws Exception {
     String path = "runtime-image-string-fallback-missing.png";
     discardRuntimeFile(path);
     try {
       new Image(path);
       return false;
-    } catch (FileNotFoundException expected) {
-      return true;
+    } catch (ImageException expected) {
+      return ("Could not load image, file not found: " + path).equals(expected.getMessage());
     }
   }
 
@@ -496,7 +495,7 @@ public class EncodedImageSourceSmokeApp extends MainWindow {
   }
 
   private static boolean pathLengthBoundaryIsSafe() throws Exception {
-    boolean length255 = pathHasFileError(repeatedPath(255), FileNotFoundException.class);
+    boolean length255 = pathHasFileError(repeatedPath(255), ImageException.class);
     smokePhase("path-255-result=" + length255);
     boolean length256 = pathHasFileError(repeatedPath(256), IllegalArgumentIOException.class);
     smokePhase("path-256-result=" + length256);
