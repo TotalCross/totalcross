@@ -1,0 +1,37 @@
+# Copyright (C) 2026 Amalgam Solucoes em TI Ltda
+#
+# SPDX-License-Identifier: LGPL-2.1-only
+
+# Investigation-only, bounded, independent runs (separate artifact namespaces).
+name: macOS worker race follow-up baseline
+on:
+  push:
+    branches: [investigation/macos-worker-context-race]
+    paths:
+      - '.github/workflows/macos-worker-race-followup-baseline.yml'
+jobs:
+  validate-harness:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: Validate investigation commit and harness
+        run: |
+          python3 .github/scripts/validate-commit-message.py --commit "${GITHUB_SHA}"
+          python3 scripts/validate-copyright-headers.sh --files \
+            scripts/validate-posix-shutdown-macos.py \
+            .github/workflows/macos-worker-race-followup-baseline.yml
+          python3 -m py_compile scripts/validate-posix-shutdown-macos.py
+  controlled-observation:
+    needs: validate-harness
+    uses: ./.github/workflows/native-startup-regression.yml
+    with:
+      variant: 'A'
+      m1-matrix: true
+      native-startup-symbols: false
+      native-startup-lldb-capture: false
+      concurrent-exit-repetitions: '1'
+      admission-race-repetitions: '100'
+    secrets: inherit

@@ -393,7 +393,7 @@ def run_exit_mode_case(install, mode, environment, output, variant="C"):
 def parse_lldb_faults(text):
     """Return native faults reported as LLDB process stop reasons."""
     signals = sorted(set(re.findall(
-        r"stop reason\s*=\s*signal\s+(SIGBUS|SIGSEGV)", text)))
+        r"stop reason\s*=\s*signal\s+(SIGBUS|SIGSEGV|SIGABRT)", text)))
     bad_access = "stop reason = EXC_BAD_ACCESS" in text
     addresses = re.findall(
         r"stop reason\s*=\s*EXC_BAD_ACCESS[^\n]*address[= ](0x[0-9a-fA-F]+)",
@@ -415,13 +415,16 @@ def run_lldb_capture_case(install, environment, output, repetitions=1):
         lldb, "--batch", "--no-lldbinit",
         "-o", "process handle SIGBUS --stop true --notify true --pass false",
         "-o", "process handle SIGSEGV --stop true --notify true --pass false",
+        "-o", "process handle SIGABRT --stop true --notify true --pass false",
         "-o", "run",
-        "-o", "process status",
-        "-o", "thread list",
-        "-o", "thread backtrace all",
-        "-o", "command script import " + str(register_dump),
-        "-o", "image list -o -f",
-        "-o", "process kill",
+        # LLDB batch mode runs crash handlers even when run stops on a fault.
+        "-k", "process status",
+        "-k", "thread list",
+        "-k", "thread backtrace all",
+        "-k", "disassemble --pc --count 12",
+        "-k", "command script import " + str(register_dump),
+        "-k", "image list -o -f",
+        "-k", "process kill",
         "--", str(install / APP_NAME),
     ]
     attempts = []
@@ -465,7 +468,9 @@ def run_lldb_capture_case(install, environment, output, repetitions=1):
             "attempt": attempt,
             "status": "timed-out" if attempt_timed_out else
                       ("captured-fault" if signals or bad_access else
-                       "completed-without-fault"),
+                       ("completed-without-fault" if re.search(
+                           r"Process \d+ exited with status = 0\b", text)
+                        else "diagnostic-inconclusive")),
             "lldbExitCode": return_code,
             "elapsedSeconds": round(elapsed, 3),
             "signals": signals + (["EXC_BAD_ACCESS"] if bad_access else []),
@@ -478,7 +483,10 @@ def run_lldb_capture_case(install, environment, output, repetitions=1):
         "case": "lldb-admission-race",
         "status": "captured-fault" if all_signals or any(
             "EXC_BAD_ACCESS" in item["signals"] for item in attempts) else
-                  ("timed-out" if timed_out else "completed-without-fault"),
+                  ("timed-out" if timed_out else
+                   ("diagnostic-inconclusive" if any(
+                       item["status"] == "diagnostic-inconclusive" for item in attempts)
+                    else "completed-without-fault")),
         "repetitionsRequested": repetitions,
         "attemptsCompleted": len(attempts),
         "attempts": attempts,
@@ -514,7 +522,7 @@ def run_admission_race_case(install, environment, output, variant="C"):
     elapsed = time.monotonic() - started
     text = log_path.read_text(encoding="utf-8", errors="replace")
     diagnostic_markers = (
-        "TC_PATH_MARKER", "TC_STARTUP_MARKER",
+        "TC_PATH_MARKER", "TC_STARTUP_MARKER", "TC_WORKER_READY",
         "TC_STARTUP_COMPLETE",
         "TC_PROBE_EXIT_CALL_BEGIN", "TC_PROBE_EXIT_CALL_RETURN",
         "TC_ADMISSION_RACE_REJECTED", "TC_ADMISSION_RACE_EXCEPTION_HANDLED",
@@ -672,7 +680,7 @@ def main():
     parser.add_argument("--java-source", required=True)
     parser.add_argument("--output", required=True)
     parser.add_argument("--admission-race-repetitions", type=int, default=1,
-                        choices=range(1, 31), metavar="1..30")
+                        choices=range(1, 101), metavar="1..100")
     parser.add_argument("--concurrent-exit-repetitions", type=int, default=1,
                         choices=range(1, 31), metavar="1..30")
     parser.add_argument("--m1-matrix", action="store_true",
