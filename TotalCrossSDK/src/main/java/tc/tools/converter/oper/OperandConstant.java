@@ -1,5 +1,6 @@
 // Copyright (C) 2000-2013 SuperWaba Ltda.
-// Copyright (C) 2014-2020 TotalCross Global Mobile Platform Ltda.
+// Copyright (C) 2014-2021 TotalCross Global Mobile Platform Ltda.
+// Copyright (C) 2022-2026 Amalgam Solucoes em TI Ltda
 //
 // SPDX-License-Identifier: LGPL-2.1-only
 package tc.tools.converter.oper;
@@ -50,6 +51,11 @@ public abstract class OperandConstant extends Operand implements TCConstants {
     }
 
     if (value >= 0 && value <= 65536) {
+      if (type == type_Long) {
+        // The untyped unsigned immediate defaults to a double load downstream.
+        // Keep small long values typed so the VM does not reinterpret them as doubles.
+        return opr_s18L;
+      }
       return opr_u16;
     }
 

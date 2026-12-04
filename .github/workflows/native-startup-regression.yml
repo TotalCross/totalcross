@@ -4,22 +4,31 @@
 
 name: Native startup regression
 on:
+  workflow_call:
   workflow_dispatch:
   pull_request:
     branches: [master]
     paths:
       - '.github/workflows/build.yml'
+      - '.github/workflows/merge.yml'
       - '.github/workflows/native-startup-regression.yml'
       - 'TotalCrossSDK/src/test/resources/native-startup/**'
+      - 'TotalCrossSDK/src/test/resources/long-constant-runtime/**'
+      - 'TotalCrossSDK/src/main/java/tc/tools/converter/oper/OperandConstant.java'
+      - 'scripts/validate-long-constant-native-output.py'
       - 'TotalCrossVM/CMakeLists.txt'
+      - 'TotalCrossVM/src/init/posix/startup_c.h'
+      - 'TotalCrossVM/src/tests/copy_resolved_path_native_test.c'
+      - 'scripts/validate-native-startup-*.py'
+      - 'TotalCrossSDK/src/main/java/totalcross/ui/image/**'
+      - 'TotalCrossSDK/src/main/java/totalcross/ui/ImageControl.java'
+      - 'TotalCrossVM/src/nm/ui/image*'
+      - 'TotalCrossVM/src/nm/ui/image/**'
       - 'TotalCrossVM/src/init/startup.c'
       - 'TotalCrossVM/src/tcvm/context.c'
       - 'TotalCrossVM/src/tcvm/tcthread.c'
       - 'TotalCrossVM/src/tcvm/tcthread.h'
       - 'TotalCrossVM/src/tcvm/posix/tcthread_c.h'
-      - 'TotalCrossVM/src/init/posix/startup_c.h'
-      - 'TotalCrossVM/src/tests/copy_resolved_path_native_test.c'
-      - 'scripts/validate-native-startup-*.py'
       - 'scripts/validate-posix-shutdown-*.py'
 jobs:
   canonical-native-build:
@@ -27,6 +36,79 @@ jobs:
     with:
       native-startup-validation: true
     secrets: inherit
+
+  windows-native-runtime:
+    name: Windows Win32 deployed field-array probe
+    needs: canonical-native-build
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+    - name: Checkout source
+      uses: actions/checkout@v6
+
+    - name: Set up JDK 17
+      uses: actions/setup-java@v5
+      with:
+        distribution: temurin
+        java-version: 17
+
+    - name: Download Windows artifact
+      uses: actions/download-artifact@v7
+      with:
+        name: windows
+        path: validation/artifacts/windows
+
+    - name: Download canonical SDK artifact
+      uses: actions/download-artifact@v7
+      with:
+        name: sdk-build
+        path: validation/artifacts/sdk-build
+
+    - name: Extract SDK artifact
+      shell: bash
+      run: tar -xzf validation/artifacts/sdk-build/sdk-build.tar.gz -C validation/artifacts/sdk-build
+
+    - name: Run deployed Windows Win32 field-array probe
+      shell: bash
+      run: |
+        python scripts/validate-native-startup-windows.py \
+          --sdk-root validation/artifacts/sdk-build/build/TotalCross \
+          --native-root validation/artifacts/windows \
+          --java-source TotalCrossSDK/src/test/resources/native-startup/LinuxStartupProbe.java \
+          --output "${RUNNER_TEMP}/native-startup-windows"
+
+    - name: Run Windows long-constant regression when present
+      if: ${{ hashFiles('TotalCrossSDK/src/test/resources/long-constant-runtime/LongConstantNativeProbe.java') != '' }}
+      shell: bash
+      run: |
+        python scripts/validate-native-startup-windows.py \
+          --sdk-root validation/artifacts/sdk-build/build/TotalCross \
+          --native-root validation/artifacts/windows \
+          --java-source TotalCrossSDK/src/test/resources/long-constant-runtime/LongConstantNativeProbe.java \
+          --output "${RUNNER_TEMP}/long-constant-windows" \
+          --long-constant-probe
+        python scripts/validate-long-constant-native-output.py \
+          --log "${RUNNER_TEMP}/long-constant-windows/normal.log" \
+          --expect candidate \
+          --output "${RUNNER_TEMP}/long-constant-windows/long-constant-validation.json"
+
+    - name: Preserve Windows long-constant evidence
+      if: ${{ always() && hashFiles('TotalCrossSDK/src/test/resources/long-constant-runtime/LongConstantNativeProbe.java') != '' }}
+      uses: actions/upload-artifact@v7
+      with:
+        name: long-constant-windows-runtime-${{ github.sha }}
+        path: ${{ runner.temp }}/long-constant-windows
+        if-no-files-found: warn
+        retention-days: 30
+
+    - name: Preserve Windows runtime evidence
+      if: always()
+      uses: actions/upload-artifact@v7
+      with:
+        name: native-startup-windows-runtime-${{ github.sha }}
+        path: ${{ runner.temp }}/native-startup-windows
+        if-no-files-found: warn
+        retention-days: 30
 
   linux-helper-regression:
     name: Linux fortified helper contract
@@ -82,7 +164,7 @@ jobs:
         retention-days: 30
 
   linux-native-runtime:
-    name: Linux x86_64 deployed startup and worker shutdown
+    name: Linux x86_64 deployed startup and controls
     needs: canonical-native-build
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -149,7 +231,7 @@ jobs:
         PY
 
     - name: Install Linux graphics runtime libraries
-      run: sudo apt-get update && sudo apt-get install --yes libegl1 libgles2 libgl1-mesa-dri
+      run: sudo apt-get update && sudo apt-get install --yes xvfb libegl1 libgles2 libgl1-mesa-dri libglu1-mesa libx11-6 libxext6 libxrender1 libfontconfig1
 
     - name: Check Linux native runtime dependencies
       shell: bash
@@ -174,7 +256,35 @@ jobs:
           --investigation-root validation/performance-lab \
           --java-source TotalCrossSDK/src/test/resources/native-startup/LinuxStartupProbe.java \
           --jpeg-fixture validation/performance-lab/investigations/7.3.0-functional/cases/image-ownership/fixtures/red-8x8.jpg \
+          --png-regression-source TotalCrossSDK/src/test/resources/native-startup/png-regression/LinuxPngRegressionProbe.java \
+          --png-fixture-dir TotalCrossSDK/src/test/resources/native-startup/png-regression/fixtures \
           --output "${RUNNER_TEMP}/native-startup-linux"
+
+    - name: Run Linux long-constant regression when present
+      if: ${{ hashFiles('TotalCrossSDK/src/test/resources/long-constant-runtime/LongConstantNativeProbe.java') != '' }}
+      shell: bash
+      run: |
+        python3 scripts/validate-native-startup-linux.py \
+          --sdk-root validation/artifacts/sdk-build/build/TotalCross \
+          --native-root validation/artifacts/linux-amd64 \
+          --investigation-root validation/performance-lab \
+          --java-source TotalCrossSDK/src/test/resources/long-constant-runtime/LongConstantNativeProbe.java \
+          --jpeg-fixture validation/performance-lab/investigations/7.3.0-functional/cases/image-ownership/fixtures/red-8x8.jpg \
+          --output "${RUNNER_TEMP}/long-constant-linux" \
+          --long-constant-probe
+        python3 scripts/validate-long-constant-native-output.py \
+          --log "${RUNNER_TEMP}/long-constant-linux/normal-path.log" \
+          --expect candidate \
+          --output "${RUNNER_TEMP}/long-constant-linux/long-constant-validation.json"
+
+    - name: Preserve Linux long-constant evidence
+      if: ${{ always() && hashFiles('TotalCrossSDK/src/test/resources/long-constant-runtime/LongConstantNativeProbe.java') != '' }}
+      uses: actions/upload-artifact@v7
+      with:
+        name: long-constant-linux-runtime-${{ github.sha }}
+        path: ${{ runner.temp }}/long-constant-linux
+        if-no-files-found: warn
+        retention-days: 30
 
     - name: Run deployed linux POSIX worker shutdown
       run: |
@@ -205,7 +315,7 @@ jobs:
         retention-days: 30
 
   macos-native-runtime:
-    name: macOS ARM64 deployed worker shutdown smoke
+    name: macOS ARM64 deployed startup smoke
     needs: canonical-native-build
     runs-on: xcode-27
     timeout-minutes: 30
@@ -241,6 +351,30 @@ jobs:
           --native-root validation/artifacts/macos-arm64 \
           --java-source TotalCrossSDK/src/test/resources/native-startup/LinuxStartupProbe.java \
           --output "${RUNNER_TEMP}/native-startup-macos"
+
+    - name: Run macOS long-constant regression when present
+      if: ${{ hashFiles('TotalCrossSDK/src/test/resources/long-constant-runtime/LongConstantNativeProbe.java') != '' }}
+      shell: bash
+      run: |
+        python3 scripts/validate-native-startup-macos.py \
+          --sdk-root validation/artifacts/sdk-build/build/TotalCross \
+          --native-root validation/artifacts/macos-arm64 \
+          --java-source TotalCrossSDK/src/test/resources/long-constant-runtime/LongConstantNativeProbe.java \
+          --output "${RUNNER_TEMP}/long-constant-macos" \
+          --long-constant-probe
+        python3 scripts/validate-long-constant-native-output.py \
+          --log "${RUNNER_TEMP}/long-constant-macos/normal.log" \
+          --expect candidate \
+          --output "${RUNNER_TEMP}/long-constant-macos/long-constant-validation.json"
+
+    - name: Preserve macOS long-constant evidence
+      if: ${{ always() && hashFiles('TotalCrossSDK/src/test/resources/long-constant-runtime/LongConstantNativeProbe.java') != '' }}
+      uses: actions/upload-artifact@v7
+      with:
+        name: long-constant-macos-runtime-${{ github.sha }}
+        path: ${{ runner.temp }}/long-constant-macos
+        if-no-files-found: warn
+        retention-days: 30
 
     - name: Run deployed macos POSIX worker shutdown
       run: |
