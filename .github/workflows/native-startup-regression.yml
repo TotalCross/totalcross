@@ -17,18 +17,18 @@ on:
       - 'TotalCrossSDK/src/main/java/tc/tools/converter/oper/OperandConstant.java'
       - 'scripts/validate-long-constant-native-output.py'
       - 'TotalCrossVM/CMakeLists.txt'
+      - 'TotalCrossVM/src/init/posix/startup_c.h'
+      - 'TotalCrossVM/src/tests/copy_resolved_path_native_test.c'
+      - 'scripts/validate-native-startup-*.py'
+      - 'TotalCrossSDK/src/main/java/totalcross/ui/image/**'
+      - 'TotalCrossSDK/src/main/java/totalcross/ui/ImageControl.java'
+      - 'TotalCrossVM/src/nm/ui/image*'
+      - 'TotalCrossVM/src/nm/ui/image/**'
       - 'TotalCrossVM/src/init/startup.c'
       - 'TotalCrossVM/src/tcvm/context.c'
       - 'TotalCrossVM/src/tcvm/tcthread.c'
       - 'TotalCrossVM/src/tcvm/tcthread.h'
       - 'TotalCrossVM/src/tcvm/posix/tcthread_c.h'
-      - 'TotalCrossVM/src/init/posix/startup_c.h'
-      - 'TotalCrossVM/src/tests/copy_resolved_path_native_test.c'
-      - 'TotalCrossSDK/src/main/java/totalcross/ui/image/**'
-      - 'TotalCrossSDK/src/main/java/totalcross/ui/ImageControl.java'
-      - 'TotalCrossVM/src/nm/ui/image*'
-      - 'TotalCrossVM/src/nm/ui/image/**'
-      - 'scripts/validate-native-startup-*.py'
       - 'scripts/validate-posix-shutdown-*.py'
 jobs:
   canonical-native-build:
@@ -164,7 +164,7 @@ jobs:
         retention-days: 30
 
   linux-native-runtime:
-    name: Linux x86_64 deployed startup and worker shutdown
+    name: Linux x86_64 deployed startup and controls
     needs: canonical-native-build
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -315,7 +315,7 @@ jobs:
         retention-days: 30
 
   macos-native-runtime:
-    name: macOS ARM64 deployed worker shutdown smoke
+    name: macOS ARM64 deployed startup smoke
     needs: canonical-native-build
     runs-on: xcode-27
     timeout-minutes: 30
