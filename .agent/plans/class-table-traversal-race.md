@@ -22,7 +22,7 @@ The implementation is based on current GitHub `master` commit
 Active files:
 
 - `TotalCrossVM/src/tcvm/tcclass.c`: synchronize loaded-class lookup, insert,
-  traversal, and table destruction.
+  and traversal; release the table only after VM threads stop.
 - `TotalCrossVM/src/tcvm/tcclass.h`: declare the GC traversal wrapper.
 - `TotalCrossVM/src/tcvm/objectmemorymanager.c`: call the wrapper for static
   root marking.
@@ -43,7 +43,7 @@ Do not change the PR worktree or remote PR ref.
 - [x] (2026-12-04) Finalize the PR/iOS release evidence separately in
   docs-only commit `d639ad098`; PR #583 remains Draft.
 - [x] (2026-12-04) Add a dedicated loaded-class table lock for lookup, insert,
-  traversal, and teardown; review the callback and lock ordering.
+  and traversal; review the callback and lock ordering.
 - [x] (2026-12-04) Build and validate PR #583 head plus the candidate in a
   disposable worktree. The matching macOS ARM64 ASan matrix passed 36/36 cases,
   including 30 cooperative S7 attempts, with no ASan report.
@@ -52,6 +52,13 @@ Do not change the PR worktree or remote PR ref.
   passed, settings remained persisted, and finalizers did not run.
 - [x] (2026-12-05) Commit the native-only correction as `e05ffa96` on
   `codex/class-table-lifetime-fix`, based on current master.
+- [x] (2026-12-05) Remove teardown-time lock acquisition in `0ee516f5` after
+  review found that Windows `TerminateThread` can abandon a critical section.
+- [x] (2026-12-05) Correct the teardown comment in `aa21629f`; platform thread
+  cleanup does not guarantee every VM worker has stopped.
+- [x] (2026-12-05) Validate the final standalone correction on current master:
+  SDK distribution and macOS ARM64 ASan build passed; functional scenarios
+  S1-S5 passed 5/5, including both GC scenarios.
 - [x] (2026-12-05) Record the focused assessment and 7.3.0 recommendation.
 
 ## Current Architecture and Scope
@@ -65,10 +72,19 @@ array.
 
 Do not acquire `classLoaderLock` during GC traversal: class loading can allocate
 managed objects while holding that lock, and GC already runs under `omm`.
-Use a dedicated table lock. The intended order is `classLoaderLock` then table
-lock for loader operations, and `omm` then table lock for GC. `markClass` marks
-static object graphs and does not load classes. No table-lock holder may call
-managed allocation or class loading.
+Use a dedicated table lock. The order is `classLoaderLock` then table lock for
+loader operations, and `omm` then table lock for GC. `htPutPtr` can also take
+the native allocator lock while holding the table lock; the allocator path does
+not load classes or acquire the table lock, so no inverse path was found.
+`markClass` marks static object graphs and does not load classes. No table-lock
+holder performs managed allocation or class loading.
+
+`destroyAll` calls `threadDestroyAll` before class-info teardown, but thread
+cleanup is platform-specific: POSIX desktop cancellation/join, Android's current
+no-op backend, and Windows forced termination. Do not acquire the table lock
+during teardown because a terminated worker may have left it owned. This
+correction does not make concurrent teardown safe; freeing class state while a
+worker is still active or was stopped mid-mutation remains outside scope.
 
 This fix protects table storage and entry links. It does not establish
 stop-the-world GC, atomic publication of an in-progress class's static roots,
@@ -77,9 +93,11 @@ those issues in #432.
 
 ## Plan of Work
 
-1. Route every active `htLoadedClasses` read, write, traversal, and free through
-   the dedicated table lock. Keep the lock around the complete traversal so
-   rehash cannot mutate links or free the bucket array during `markClass`.
+1. Route every live `htLoadedClasses` lookup, insert, and traversal through the
+   dedicated table lock. Keep the lock around the complete traversal so rehash
+   cannot mutate links or free the bucket array during `markClass`. Free the
+   table after the existing platform-specific thread cleanup attempt; this
+   ordering does not guarantee quiescence on every platform.
 2. Inspect all lock ordering, callback behavior, error exits, initialization,
    and shutdown. Do not change `Hashtable` ABI or general-purpose behavior.
 3. Build the changed native VM and Launcher on macOS ARM64 with the same ASan
@@ -101,6 +119,15 @@ those issues in #432.
   whose S1-S5 modes were absent from that probe. Those controls were discarded.
   The matching probe from the diagnostic revision passed all 36 cases with no
   ASan error or signal.
+- The discarded run also recorded an unknown-module BUS. Its owner remains
+  unresolved; it is not attributed to the class-table race and is not claimed
+  fixed by this correction.
+- On standalone master, the matching fixture's S6/S7 assertions require the
+  worker-drain gate from PR #583, which is not in the base. Those control cases
+  were not counted as class-table acceptance. S7 also observed the unresolved
+  unknown-module BUS in `executeThreadRun` and a separate context heap
+  use-after-free in `threadDestroyAll`; neither trace contains the confirmed
+  `htTraverse`/`htRehash` bucket-array access, and neither is claimed fixed.
 
 ## Decision Log
 
@@ -114,6 +141,11 @@ those issues in #432.
   Rationale: directly tests compatibility while preserving the approved PR
   revision.
   Date: 2026-12-04.
+- Decision: do not acquire the loaded-class lock during table teardown.
+  Rationale: `destroyAll` calls `threadDestroyAll` before `destroyClassInfo`,
+  but platform cleanup can leave a terminated worker owning the lock. Waiting
+  for it during teardown could hang.
+  Date: 2026-12-05.
 
 ## Validation and Acceptance
 
@@ -124,13 +156,46 @@ those issues in #432.
 - Existing `validate-posix-shutdown-macos.py --m1-matrix` on PR #583 head plus
   this candidate: S1-S6 passed, all 30 S7 attempts cooperatively drained, and
   no AddressSanitizer error or class-table use-after-free was reported.
+- Combined-test provenance: PR #583 head `011aadfa83a301e9e99229102d9a46c6371a5937`
+  plus `e05ffa96`; source tree `f97dd1e632eaf158d70e25dea5e525c1d602b89b`,
+  Build ID `8e4f5d69adecdc91c092df87f7ae58801d7deeac4de92ff46d20060afaf66aa1`.
+  The matching runner and fixture are from diagnostic commit
+  `d29578dc2aaa662d79a2ef11c4eb6e9d4e6fb271`. The separate teardown follow-up
+  `0ee516f5` was not part of that combined run; standalone validation covers it.
 - Existing blocked-worker timeout check: passed. It returned status 124 within
-  the 2-second bound, preserved the flushed file prefix, rolled back the SQLite
-  transaction with integrity intact, preserved settings across restart, and
-  skipped finalizers as expected.
+  2.829s (within the harness's 1.5-5.0s tolerance for its 2-second budget),
+  preserved the flushed file prefix, rolled back the SQLite transaction with
+  integrity intact, preserved settings across restart, and skipped finalizers.
+- Standalone current-master validation used base commit
+  `df36a9879afee8076347de704de78d58c9dd4fda` (tree
+  `63e755243d438b74ea2448510b66cd49ac2dfc61`) plus the production patch
+  matching `e05ffa96`, `0ee516f5`, and `aa21629f` (patch ID
+  `e11f0e1edf82276e892adab17d3a8f28460fc0e7`). The SDK `dist -x test`, ASan
+  CMake build, and final rebuilt `tcvm`/`Launcher` passed. The exact matching
+  fixture passed S1-S5 5/5 on the final standalone build; both S3 and S5 force
+  GC, and no class-table ASan report appeared. The build manifest records dirty
+  artifact source tree `27d5ed28f59d2a73f07891da595c4a3bcc9b91c7`, Build ID
+  `42bc0f858435641f93d555c81563dc94b9c7b91398ecbd7e2af5faa2f3a08962`, native
+  library SHA-256 `5917dbeb423bb2e87c4b422afa3541959f45f4d766cfea0d671ce435232295c8`,
+  and SDK JAR SHA-256
+  `92e06d0456896ab8d45e314e2a9773e41fbdb10643b55499b11efee4fef2f417`.
+- Standalone S6/S7 and blocked-worker timeout are not applicable passes on
+  master without PR #583: S6 lacked its worker-write completion marker, S7 did
+  not observe the PR's admission rejection, and the timeout control exited 0
+  instead of the PR-specific 124. S7 attempt 15 reported the separate
+  unknown-module BUS in `executeThreadRun`; attempt 23 reported a context
+  use-after-free in `threadDestroyAll`; attempts 17 and 20 reached the watchdog.
+  These are retained as unrelated shutdown evidence, not attributed to the
+  loaded-class table correction.
 - Focused copyright-header validation and `git diff --check`: passed.
-- Logs and the compact identity/result index are under
-  `/tmp/codex-class-table-validation/`; see `evidence-index.json`.
+- The earlier combined run's temporary log directory is no longer present in
+  this execution environment. Its source, tree, build ID, fixture revision,
+  case counts, and outcomes are preserved above; the combined run was not
+  repeated.
+- Standalone build and fixture logs are under
+  `/tmp/codex-class-table-standalone-validation/`; `final-s1-s5/summary.json`
+  records the final S1-S5 run. The separate combined PR #583 validation above
+  was documented from existing evidence and was not repeated.
 - Acceptance: the confirmed `htTraverse`/`htRehash` bucket-array UAF did not
   recur in the bounded ASan matrix; S1-S6, S7, persistence, and timeout checks
   passed without changing their assertions.
@@ -143,6 +208,9 @@ those issues in #432.
 - The lock serializes class lookups/inserts against GC's full static-root
   traversal. Measure only if evidence shows meaningful class-loading impact;
   normal object allocation and method execution do not take this lock.
+- Shutdown remains platform-dependent. The lock is not acquired during table
+  teardown, but Windows forced termination, Android's no-op thread teardown,
+  and cancellation during a mutation remain broader issue #432 risks.
 - The bounded ASan sample is probabilistic. A clean run lowers concern but
   does not prove all class-table or GC races absent.
 - The change is shared across POSIX and Windows mutex macros; macOS is the
@@ -158,13 +226,14 @@ throwaway; do not push or merge it.
 ## Outcomes & Retrospective
 
 The narrow correction is feasible and maintainable. It confines the new mutex
-to the loaded-class table, adds no Java API or `Hashtable` layout change, and
-avoids taking `classLoaderLock` from GC. Recommend including this candidate in
-7.3.0 after review of the maintenance branch. The fix addresses the confirmed
-bucket-array lifetime race only; it does not establish stop-the-world GC,
-atomic publication of in-progress static roots, or safe concurrent teardown on
-platforms without the POSIX worker drain. Those remain outside this change and
-tracked by issue #432.
+to live operations on the loaded-class table, adds no Java API or `Hashtable`
+layout change, and avoids taking `classLoaderLock` from GC. Recommend including
+this candidate in 7.3.0 after review of the maintenance branch. The fix
+addresses the confirmed bucket-array lifetime race only; it does not establish
+stop-the-world GC, atomic publication of in-progress static roots, or safe
+recovery if a worker is forcibly terminated midway through a table mutation.
+Those broader lifecycle issues remain tracked by issue #432; no platform's
+thread cleanup ordering here proves that all concurrent users have stopped.
 
 The ASan sample is bounded and probabilistic, and runtime validation was on
 macOS ARM64. No Windows runtime or other-platform shutdown claim is made. PR
