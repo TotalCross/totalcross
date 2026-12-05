@@ -1,5 +1,6 @@
 // Copyright (C) 2000-2013 SuperWaba Ltda.
-// Copyright (C) 2014-2020 TotalCross Global Mobile Platform Ltda.
+// Copyright (C) 2014-2021 TotalCross Global Mobile Platform Ltda.
+// Copyright (C) 2022-2026 Amalgam Solucoes em TI Ltda
 //
 // SPDX-License-Identifier: LGPL-2.1-only
 
@@ -10,6 +11,8 @@
 #endif
 
 DECLARE_MUTEX(classLoaderLock);
+/* Loaders take classLoaderLock before this lock; GC takes it after omm. */
+DECLARE_MUTEX(loadedClassTableLock);
 
 /* These are the structures for Class, Method and Field that are persisted to disk.
  * The structures that will be kept into memory are available at tcvm.h.
@@ -643,6 +646,7 @@ bool initClassInfo()
 {
    SETUP_MUTEX;
    INIT_MUTEX(classLoaderLock);
+   INIT_MUTEX(loadedClassTableLock);
    htLoadedClasses = htNew(0xFF,null);
    htMutexes = htNew(10, null);
    return true;
@@ -660,9 +664,39 @@ static void freeClass(int32 i32, VoidP ptr)
 
 void destroyClassInfo()
 {
-   DESTROY_MUTEX(classLoaderLock);
+   LOCKVAR(classLoaderLock);
+   LOCKVAR(loadedClassTableLock);
    htFree(&htLoadedClasses, freeClass);
+   UNLOCKVAR(loadedClassTableLock);
+   UNLOCKVAR(classLoaderLock);
+   DESTROY_MUTEX(classLoaderLock);
+   DESTROY_MUTEX(loadedClassTableLock);
    htFree(&htMutexes, freeMutex);
+}
+
+static TCClass getLoadedClass(HTKey key)
+{
+   TCClass loadedClass;
+   LOCKVAR(loadedClassTableLock);
+   loadedClass = (TCClass)htGetPtr(&htLoadedClasses, key);
+   UNLOCKVAR(loadedClassTableLock);
+   return loadedClass;
+}
+
+static bool putLoadedClass(HTKey key, TCClass loadedClass)
+{
+   bool inserted;
+   LOCKVAR(loadedClassTableLock);
+   inserted = htPutPtr(&htLoadedClasses, key, loadedClass);
+   UNLOCKVAR(loadedClassTableLock);
+   return inserted;
+}
+
+void traverseLoadedClasses(void (*visitElement)(int32, VoidP))
+{
+   LOCKVAR(loadedClassTableLock);
+   htTraverse(&htLoadedClasses, visitElement);
+   UNLOCKVAR(loadedClassTableLock);
 }
 
 static int32 getArrayElementSize(CharP type)
@@ -692,7 +726,7 @@ TCClass loadClass(Context currentContext, CharP className, bool throwClassNotFou
    // check if we already have loaded it
    LOCKVAR(classLoaderLock);
    hc = hashCodeSlash2Dot(className);
-   ret = (TCClass)htGetPtr(&htLoadedClasses, hc);
+   ret = getLoadedClass(hc);
    if (ret == null)
    {
       bool isArray;
@@ -717,8 +751,8 @@ TCClass loadClass(Context currentContext, CharP className, bool throwClassNotFou
          // call static initializer
          if (ret != null && ret != CLASS_OUT_OF_MEMORY)
          {
-            TCClass ret2 = (TCClass)htGetPtr(&htLoadedClasses, hc); // guich@tc110_92: the class may have a reference to itself, which was loaded in the readClass above. So we double-check for it and use the previous version
-            if (ret2 != null || !htPutPtr(&htLoadedClasses, hc, ret)) // class must be placed in the loaded classes before any method runs because the GC can be triggered and this class' objects may be collected
+            TCClass ret2 = getLoadedClass(hc); // guich@tc110_92: the class may have a reference to itself, which was loaded in the readClass above. So we double-check for it and use the previous version
+            if (ret2 != null || !putLoadedClass(hc, ret)) // class must be placed in the loaded classes before any method runs because the GC can be triggered and this class' objects may be collected
             {
                freeClass(0, ret);
                ret = ret2;
