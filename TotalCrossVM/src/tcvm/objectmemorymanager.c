@@ -1138,7 +1138,7 @@ heaperror:
       // 2. go through all the reachable objects and move them back to the used list
       // 2a. static fields of loaded classes  
       if (CANTRAVERSE)
-         htTraverse(&htLoadedClasses, markClass);                                
+         traverseLoadedClasses(markClass);
 #ifdef __gl2_h_
       if (currentContext != mainContext) // in opengl, an image can only be freed in the main context, otherwise the texture will not be released
       {                                                                                       
