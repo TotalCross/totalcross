@@ -664,12 +664,9 @@ static void freeClass(int32 i32, VoidP ptr)
 
 void destroyClassInfo()
 {
-   LOCKVAR(classLoaderLock);
-   LOCKVAR(loadedClassTableLock);
-   htFree(&htLoadedClasses, freeClass);
-   UNLOCKVAR(loadedClassTableLock);
-   UNLOCKVAR(classLoaderLock);
+   /* destroyAll stops VM threads before class information is released. */
    DESTROY_MUTEX(classLoaderLock);
+   htFree(&htLoadedClasses, freeClass);
    DESTROY_MUTEX(loadedClassTableLock);
    htFree(&htMutexes, freeMutex);
 }
