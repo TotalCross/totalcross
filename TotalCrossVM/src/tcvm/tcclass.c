@@ -664,7 +664,7 @@ static void freeClass(int32 i32, VoidP ptr)
 
 void destroyClassInfo()
 {
-   /* destroyAll stops VM threads before class information is released. */
+   /* Shutdown can terminate a thread while it owns this lock; don't acquire it here. */
    DESTROY_MUTEX(classLoaderLock);
    htFree(&htLoadedClasses, freeClass);
    DESTROY_MUTEX(loadedClassTableLock);
