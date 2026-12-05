@@ -1,5 +1,6 @@
 // Copyright (C) 2000-2013 SuperWaba Ltda.
-// Copyright (C) 2014-2020 TotalCross Global Mobile Platform Ltda.
+// Copyright (C) 2014-2021 TotalCross Global Mobile Platform Ltda.
+// Copyright (C) 2022-2026 Amalgam Solucoes em TI Ltda
 //
 // SPDX-License-Identifier: LGPL-2.1-only
 
@@ -611,6 +612,8 @@ struct TField
 int32 getIndexInCP(ConstantPool cp, CharP s);
 /// Loads the given class name, throwing a ClassNotFoundException if desired.
 TC_API TCClass loadClass(Context currentContext, CharP className, bool throwClassNotFound);
+/* The visitor runs under the table lock and must not load classes. */
+void traverseLoadedClasses(void (*visitElement)(int32, VoidP));
 typedef TCClass (*loadClassFunc)(Context currentContext, CharP className, bool throwClassNotFound);
 
 bool initClassInfo();
