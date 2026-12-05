@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Version (name of the tag to be referenced)'
+        description: 'Release version label; non-dry runs require an existing tag'
         required: true
       publish_maven:
         description: 'Publish SDK jars to legacy maven.totalcross.com'
