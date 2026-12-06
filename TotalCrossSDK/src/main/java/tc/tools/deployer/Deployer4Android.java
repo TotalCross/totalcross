@@ -271,15 +271,11 @@ public class Deployer4Android {
         return name.matches("classes[0-9]*\\.dex");
       }
     });
-    ByteArrayOutputStream baos = new ByteArrayOutputStream();
-    for (TFile dexFile : dexFiles) {
-      dexFile.output(baos);
-      byte[] bytes = baos.toByteArray();
-
+    processDexEntries(dexFiles, (dexFile, bytes) -> {
       try (PipedOutputStream pOut = outputToTFile(dexFile)) {
         processClassesDex(bytes, pOut, sourcePackage.getBytes(), targetPackage.getBytes());
       }
-    }
+    });
 
     // 10. insert google-services.json
     try {
@@ -407,6 +403,19 @@ public class Deployer4Android {
     bytes[9] = (byte) (sum >> 8);
     bytes[10] = (byte) (sum >> 16);
     bytes[11] = (byte) (sum >> 24);
+  }
+
+  @FunctionalInterface
+  interface DexEntryProcessor {
+    void process(TFile dexFile, byte[] bytes) throws Exception;
+  }
+
+  static void processDexEntries(TFile[] dexFiles, DexEntryProcessor processor) throws Exception {
+    for (TFile dexFile : dexFiles) {
+      ByteArrayOutputStream baos = new ByteArrayOutputStream();
+      dexFile.output(baos);
+      processor.process(dexFile, baos.toByteArray());
+    }
   }
 
   private static void processClassesDex(byte[] bytes, OutputStream outputStream, byte[] sourcePackageBytes, byte[] targetPackageBytes) throws Exception {
