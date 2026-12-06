@@ -175,11 +175,25 @@ extern DECLARE_MUTEX(mutexes);
 
 #endif
 
+/* POSIX VM-managed workers share an admission/termination protocol. Windows
+ * retains its existing backend until its lifecycle is independently validated. */
+#if !defined(WIN32) && !defined(WINCE) && (defined(POSIX) || defined(ANDROID))
+ #define TC_POSIX_WORKER_LIFECYCLE 1
+#else
+ #define TC_POSIX_WORKER_LIFECYCLE 0
+#endif
+
 ThreadHandle threadCreateNative(Context context, ThreadFunc t, VoidP args);
 ThreadHandle threadGetCurrent();
 void threadCreateJava(Context currentContext, TCObject this_);
-void threadDestroy(ThreadHandle h, bool threadDestroyingItself); // must be used when exiting the application or the thread itself
-void threadDestroyAll(); // destroy all threads
+#if TC_POSIX_WORKER_LIFECYCLE
+bool threadOpenAdmission(void);
+void threadBeginShutdown(void);
+bool threadDrainWorkers(void); // closes admission and waits for actual native termination
+#else
+void threadDestroy(ThreadHandle h, bool threadDestroyingItself);
+void threadDestroyAll();
+#endif
 
 void freeMutex(int32 hash, VoidP mutex);
 bool lockMutex(size_t address);
