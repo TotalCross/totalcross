@@ -20,7 +20,7 @@ For migration guidance, measured results, platform/store compatibility details, 
 
 - **Java and converter:**
   - support mainstream `javac` output through Java 17, including Java 8 lambdas and method references, `StringConcatFactory` concatenation, Java 11/17 class files, records, and default/static interface methods
-  - add deploy-time validation of Java/Jakarta-style standard-library calls against the TotalCross device model and generate a queryable deployed Java API manifest
+  - validate `java.*` and `javax.*` API calls against the TotalCross device model during deployment and generate a queryable deployed Java API manifest
 - **runtime:**
   - add first-class `System.out` and `System.err`
   - add monotonic `System.nanoTime()`
@@ -32,7 +32,7 @@ For migration guidance, measured results, platform/store compatibility details, 
 - **deploy:**
   - add native macOS deployment support
   - add versioned offline Android tool preparation
-  - add repeatable `/android_permission <permission>` declarations and opt-in `/android_location_service`
+  - add repeatable `/android_permission <permission>` declarations
 - **iOS:**
   - implement the existing `Sound.toText(String)` API with native Speech/AVAudioEngine support
 - **developer tooling:**
@@ -126,7 +126,7 @@ For migration guidance, measured results, platform/store compatibility details, 
 
 ### Regression coverage
 
-- Add permanent Linux PNG decode/draw probes for historical failures that were not reproduced on clean master; this adds coverage, not a decoder fix (#569).
+- Add permanent Linux PNG decode/draw probes for historical failures that were not reproduced on clean master; this adds coverage, not a decoder fix (#569). A valid indexed PNG with palette transparency remains rejected by `Image(File)` during construction; #569 did not correct it.
 - Add deployed field/array regression coverage related to still-open #465; no product-runtime fix is claimed (#585).
 
 ## [7.2.2] - 2026-07-01
