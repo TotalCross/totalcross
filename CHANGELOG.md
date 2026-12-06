@@ -106,6 +106,8 @@ For migration guidance, measured results, platform/store compatibility details, 
 - **android:**
   - bound Bluetooth connection/discovery/I/O/cleanup operations with cancellation and monotonic deadlines to prevent UI/shutdown hangs
   - stabilize camera/media destination recovery and filesystem permission recovery
+  - process each DEX entry from an independent byte buffer when rewriting
+    multi-DEX Android packages (#591)
   - reject invalid or oversized Bluetooth SPP client addresses
 - **iOS:**
   - populate `Settings.iosCertDate` correctly
