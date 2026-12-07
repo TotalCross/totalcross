@@ -43,7 +43,10 @@ consumer evidence is recorded in their companion plans.
   Windows generator and CRT, iOS device settings, and Java 17 converter path.
 - [~] 2026-12-07: M2 froze the exact integration source SHA and clarified the
   mobile build/link gate: Android API 24 plus separate iOS device and simulator
-  arm64 consumers. SDK source stays at bdd93f07fa1d59ede729d3d4db674215a045ea21.
+  arm64 consumers. MDB and depot have passed those local consumer gates using
+  a policy descendant of the SDK depot base pin. SDK source stays at
+  bdd93f07fa1d59ede729d3d4db674215a045ea21; its ref stays
+  0fd3c98727c87a441bc9c8d2c8dd2b731ef0861a.
 - [ ] M5: add an explicit MDB portable-class projection input to Gradle,
   J2TC validation, and NativeBridgeGenerator. Register TCVM NMParams wrappers
   and compare the JVM and TCVM fixture.
@@ -107,6 +110,16 @@ The local host has no Android emulator executable or connected device and no
 iOS 13 simulator runtime. An iOS 27.2 simulator smoke, if run, proves only
 modern-runtime execution; it does not prove iOS 13 runtime behavior. Device
 runtime on Android and iOS remains separate from compile/link evidence.
+
+MDB recorded these local results on 2026-12-07: the APK manifest reports API
+24, target SDK 36, and arm64-v8a; the clean Android API 24 static consumer
+links; rebuilt Skia device archive and consumer report iOS minimum 13.0; the
+simulator archive and consumer report iOS Simulator minimum 14.0. The available
+iPhone 18 Pro / iOS 27.2 simulator also launched the CPU/Skia demo and rendered
+its scene and native controls. See the canonical MDB plan for archive hashes,
+logs, and screenshot. The modern simulator result does not prove iOS 13 runtime
+behavior. Android runtime is unverified, and Linux/Win32 consumer gates need
+external build environments.
 
 ## Java 17 and Converter Evidence
 
@@ -202,6 +215,12 @@ Android ART host. A Java long is never a native pointer.
   Rationale: the SDK source revision is the approved integration contract and
   its existing workflow does not build a simulator archive; a separate MDB
   consumer gives direct link evidence without changing SDK release behavior.
+- Decision: retain the SDK's depot base ref at
+  0fd3c98727c87a441bc9c8d2c8dd2b731ef0861a while MDB uses tested policy
+  descendant 9281e6b1c252959b708707296b8ce3babf8a3f5c for its dependency
+  bootstrap. The SDK source/release contract stays frozen; the descendant
+  carries MDB's API 24 and iOS deployment-target build policies without changing
+  TotalCross source or release workflows.
 
 ## Validation and Acceptance
 
