@@ -29,15 +29,21 @@ continuing cross-repository work. This companion is the first TotalCross-side
 read when changing Gradle inputs, converter allowlists, bridge generation,
 simulator startup, or SDK fixture packaging.
 
-The M0 evidence was gathered from TotalCross commit
-bdd93f07fa1d59ede729d3d4db674215a045ea21 and the depot ref pinned by that
-revision, 0fd3c98727c87a441bc9c8d2c8dd2b731ef0861a. The isolated worktree is
-codex/mdb-luna-m0. The pre-existing dirty TotalCross checkout was left intact.
+The canonical integration source remains TotalCross commit
+bdd93f07fa1d59ede729d3d4db674215a045ea21, whose depot ref is
+0fd3c98727c87a441bc9c8d2c8dd2b731ef0861a. This plan-only worktree is
+codex/mdb-luna-m2, based on M0 commit
+204ee9b23bfbd4b042aaf1cf700dea309dd6afe7. The pre-existing dirty TotalCross
+checkout remains untouched. M2 does not change TotalCross source; MDB and depot
+consumer evidence is recorded in their companion plans.
 
 ## Progress
 
 - [x] 2026-12-07: M0 verified the SDK build/package lanes, Android minimum,
   Windows generator and CRT, iOS device settings, and Java 17 converter path.
+- [~] 2026-12-07: M2 froze the exact integration source SHA and clarified the
+  mobile build/link gate: Android API 24 plus separate iOS device and simulator
+  arm64 consumers. SDK source stays at bdd93f07fa1d59ede729d3d4db674215a045ea21.
 - [ ] M5: add an explicit MDB portable-class projection input to Gradle,
   J2TC validation, and NativeBridgeGenerator. Register TCVM NMParams wrappers
   and compare the JVM and TCVM fixture.
@@ -58,6 +64,15 @@ The Android host remains arm64-v8a with minSdk 24. The selected SDK release
 does not ship Windows x64 or Windows ARM64 TCVM binaries. Its Windows static
 lane is Win32 x86 and uses the Visual Studio 2022 generator with the static
 MSVC runtime.
+
+At the exact integration revision, Android Gradle uses compileSdk/targetSdk
+36, minSdk 24, and NDK 28.2.13676358. iOS targets deployment 13.0 on xcode-27.
+The SDK workflow's iOS job archives the device destination; its Pods arm64
+simulator setting is not an iOS simulator app build. MDB therefore owns a
+separate simulator consumer and must report its build/link/runtime result
+independently. The local toolchain is Xcode 27.2 with SDK 27.2 and Android SDK
+36/NDK 28.2.13676358; local availability does not alter the canonical runner
+labels ubuntu-24.04 and xcode-27.
 
 ## Verified SDK Matrix and Evidence
 
@@ -83,6 +98,15 @@ lane. WinCE is excluded.
 The current Linux SDK workflow uses v1.0.7 container images. The depot native
 build policy at its pinned ref uses v2.0.4. M2 must align the images or prove
 the resulting glibc and ARMv7 ABI closure through link maps and consumers.
+
+M2 mobile acceptance closes only after the API 24 Android APK and a clean
+static consumer link pass, and after separate iOS arm64 device and simulator
+builds plus clean consumer links pass. Check the Android manifest's effective
+minSdk and inspect iOS platform/minimum-version metadata in the linked outputs.
+The local host has no Android emulator executable or connected device and no
+iOS 13 simulator runtime. An iOS 27.2 simulator smoke, if run, proves only
+modern-runtime execution; it does not prove iOS 13 runtime behavior. Device
+runtime on Android and iOS remains separate from compile/link evidence.
 
 ## Java 17 and Converter Evidence
 
@@ -172,6 +196,12 @@ Android ART host. A Java long is never a native pointer.
 - Decision: keep Windows x64 outside the required TCVM device matrix.
   Rationale: the current SDK builds Win32 x86 and does not ship a Windows x64
   native VM lane.
+- Decision: keep the selected TotalCross revision at
+  bdd93f07fa1d59ede729d3d4db674215a045ea21 during M2 and add the simulator
+  consumer in MDB rather than changing the SDK's release workflow.
+  Rationale: the SDK source revision is the approved integration contract and
+  its existing workflow does not build a simulator archive; a separate MDB
+  consumer gives direct link evidence without changing SDK release behavior.
 
 ## Validation and Acceptance
 
@@ -179,6 +209,13 @@ M0 ran the focused Java 17 converter test above. Workflow and Gradle source
 inspection confirmed the listed profiles. No native cross-build, package, JNI
 run, TCZ conversion, Android runtime, or iOS device/simulator build was run in
 M0 because this milestone is planning-only.
+
+Before M2 implementation, source inspection at the exact pinned revision
+confirmed Android SDK/target 36, minSdk 24, NDK 28.2.13676358, and iOS
+deployment 13.0 on xcode-27. Local Xcode 27.2, Android SDK 36, and NDK
+28.2.13676358 are available. Android runtime smoke is unavailable locally;
+iOS 13 runtime is unavailable, though iOS 27.2 simulator runtime is installed.
+These are environment facts, not build/link results.
 
 ## Risks and Open Questions
 
@@ -203,3 +240,8 @@ wrapper writes local logs under TotalCrossSDK/agent-logs.
 M0 froze the SDK-side release matrix, verified Java 17 converter handling, and
 identified the Linux image and iOS simulator qualification gaps for later
 milestones. No SDK runtime or release behavior changed.
+
+M2 planning retains the canonical TotalCross source and package workflows
+unchanged. It assigns Android API 24 dependency policy to the depot worktree
+and the missing iOS simulator consumer to MDB. No TotalCross source or workflow
+has been modified in this milestone.
