@@ -12,9 +12,14 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import zipfile
 import xml.etree.ElementTree as ET
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "provenance"))
+
+from provenance.artifact_identity import read_manifest_attributes
 
 
 GROUP_ID = "com.totalcross"
@@ -139,21 +144,19 @@ def extract_embedded_pom(main_jar: Path, pom_path: Path) -> None:
 def manifest_source_commit(main_jar: Path) -> str:
     with zipfile.ZipFile(main_jar) as archive:
         try:
-            raw = archive.read("META-INF/MANIFEST.MF").decode("utf-8", errors="replace")
+            raw = archive.read("META-INF/MANIFEST.MF")
         except KeyError:
             return ""
+    return read_manifest_attributes(raw).get("totalcross-source-commit", "")
 
-    logical_lines: list[str] = []
-    for line in raw.replace("\r\n", "\n").split("\n"):
-        if line.startswith(" ") and logical_lines:
-            logical_lines[-1] += line[1:]
-        else:
-            logical_lines.append(line)
 
-    for line in logical_lines:
-        if line.startswith("TotalCross-Source-Commit:"):
-            return line.split(":", 1)[1].strip()
-    return ""
+def manifest_source_tree(main_jar: Path) -> str:
+    with zipfile.ZipFile(main_jar) as archive:
+        try:
+            raw = archive.read("META-INF/MANIFEST.MF")
+        except KeyError:
+            return ""
+    return read_manifest_attributes(raw).get("totalcross-source-tree", "")
 
 
 def sign(path: Path, signature: Path, fingerprint: str, passphrase: str) -> None:
@@ -299,6 +302,7 @@ def main() -> None:
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--gpg-fingerprint", required=True)
     parser.add_argument("--expected-source-commit")
+    parser.add_argument("--expected-source-tree")
     parser.add_argument("--expected-source-ancestor")
     parser.add_argument("--max-bundle-bytes", type=int, default=200_000_000)
     args = parser.parse_args()
@@ -326,15 +330,26 @@ def main() -> None:
     validate_classifier_contents("javadoc", source_javadoc)
 
     actual_commit = manifest_source_commit(source_main)
+    actual_tree = manifest_source_tree(source_main)
     if not actual_commit:
         raise RuntimeError(
             f"{source_main} has no TotalCross-Source-Commit manifest attribute"
+        )
+    if not actual_tree:
+        raise RuntimeError(
+            f"{source_main} has no TotalCross-Source-Tree manifest attribute"
         )
 
     if args.expected_source_commit and actual_commit != args.expected_source_commit:
         raise RuntimeError(
             f"Packaged SDK source commit {actual_commit} does not match "
             f"release commit {args.expected_source_commit}"
+        )
+
+    if args.expected_source_tree and actual_tree != args.expected_source_tree:
+        raise RuntimeError(
+            f"Packaged SDK source tree {actual_tree} does not match "
+            f"release tree {args.expected_source_tree}"
         )
 
     if args.expected_source_ancestor:
@@ -419,12 +434,18 @@ def main() -> None:
         "coordinates": f"{GROUP_ID}:{ARTIFACT_ID}:{args.version}",
         "gpgFingerprint": fingerprint,
         "sourceCommit": actual_commit,
+        "sourceTree": actual_tree,
         "sourceValidation": (
-            {"mode": "exact", "expectedCommit": args.expected_source_commit}
+            {
+                "mode": "exact",
+                "expectedCommit": args.expected_source_commit,
+                "expectedTree": args.expected_source_tree,
+            }
             if args.expected_source_commit
             else {
                 "mode": "ancestor",
                 "expectedAncestor": args.expected_source_ancestor,
+                "expectedTree": args.expected_source_tree,
             }
         ),
         "fileCount": EXPECTED_FILE_COUNT,
