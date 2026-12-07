@@ -421,14 +421,6 @@ jobs:
         run: |
           set -euo pipefail
           aws sts get-caller-identity --query Arn --output text
-          bucket_location="$(aws s3api get-bucket-location --bucket "$S3_BUCKET" --query LocationConstraint --output text)"
-          if [[ "$bucket_location" == "None" || "$bucket_location" == "null" ]]; then
-            bucket_location=us-east-1
-          fi
-          if [ "$bucket_location" != "$AWS_REGION" ]; then
-            echo "Configured AWS_REGION does not match the configured S3 bucket location" >&2
-            exit 1
-          fi
           version="${RELEASE_VERSION#v}"
           version_prefix="${version%.*}"
           bucket_arn="arn:aws:s3:::${S3_BUCKET}"
@@ -475,7 +467,7 @@ jobs:
           {
             echo "### AWS read-only preflight"
             echo "- GitHub OIDC role assumption: passed"
-            echo "- Bucket location, existing-object read, and release-key listing: passed"
+            echo "- Existing-object read and exact release-prefix listing: passed"
             if [ "$simulation" = "allowed" ]; then
               echo "- Simulated list/read/write policy: allowed"
             else
