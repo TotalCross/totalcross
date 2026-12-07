@@ -421,7 +421,6 @@ jobs:
         run: |
           set -euo pipefail
           aws sts get-caller-identity --query Arn --output text
-          aws s3api head-bucket --bucket "$S3_BUCKET"
           bucket_location="$(aws s3api get-bucket-location --bucket "$S3_BUCKET" --query LocationConstraint --output text)"
           if [[ "$bucket_location" == "None" || "$bucket_location" == "null" ]]; then
             bucket_location=us-east-1
