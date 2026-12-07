@@ -158,7 +158,6 @@ def validate_publication_authorization(
     channels: list[str],
     ref_type: str,
     ref_name: str,
-    workflow_sha: str,
     tag: str,
     tag_commit: str,
     source_commit: str,
@@ -167,10 +166,10 @@ def validate_publication_authorization(
     """Return true only when an actual channel write has exact tag approval."""
     if not channels or dry_run:
         return False
-    if ref_type != "tag" or ref_name != tag:
-        raise ValueError("production publication requires dispatching the exact release tag")
-    if workflow_sha != tag_commit or source_commit != tag_commit:
-        raise ValueError("workflow, tag, and package source commits must match exactly")
+    if ref_type != "branch" or ref_name != "master":
+        raise ValueError("production publication requires dispatching the reviewed master branch")
+    if source_commit != tag_commit:
+        raise ValueError("release tag and package source commits must match exactly")
     expected = authorization_text(tag, tag_commit)
     if authorization != expected:
         raise ValueError(f"type the exact authorization string: {expected}")
@@ -484,7 +483,6 @@ def main() -> int:
     auth_parser.add_argument("--channel", action="append", default=[])
     auth_parser.add_argument("--ref-type", required=True)
     auth_parser.add_argument("--ref-name", required=True)
-    auth_parser.add_argument("--workflow-sha", required=True)
     auth_parser.add_argument("--tag", required=True)
     auth_parser.add_argument("--tag-commit", required=True)
     auth_parser.add_argument("--source-commit", required=True)
@@ -560,7 +558,6 @@ def main() -> int:
                 channels=args.channel,
                 ref_type=args.ref_type,
                 ref_name=args.ref_name,
-                workflow_sha=args.workflow_sha,
                 tag=args.tag,
                 tag_commit=args.tag_commit,
                 source_commit=args.source_commit,

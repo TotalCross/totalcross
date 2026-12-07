@@ -51,13 +51,12 @@ class ReleasePublicationTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     validate_source_attributes(changed, COMMIT, TREE)
 
-    def test_publication_requires_exact_tag_commit_and_typed_authorization(self):
+    def test_publication_requires_master_and_exact_tag_source_authorization(self):
         args = {
             "dry_run": False,
             "channels": ["s3"],
-            "ref_type": "tag",
-            "ref_name": TAG,
-            "workflow_sha": COMMIT,
+            "ref_type": "branch",
+            "ref_name": "master",
             "tag": TAG,
             "tag_commit": COMMIT,
             "source_commit": COMMIT,
@@ -71,9 +70,9 @@ class ReleasePublicationTests(unittest.TestCase):
             validate_publication_authorization(**{**args, "channels": []})
         )
         for changes in (
-            {"ref_type": "branch"},
-            {"ref_name": "main"},
-            {"workflow_sha": "c" * 40},
+            {"ref_type": "tag"},
+            {"ref_name": "release/7.3.0-preparation"},
+            {"tag_commit": "c" * 40},
             {"source_commit": "d" * 40},
             {"authorization": "approve"},
         ):

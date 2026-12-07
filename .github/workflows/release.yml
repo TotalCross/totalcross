@@ -120,12 +120,16 @@ jobs:
           fi
 
           if [[ "$real_publication" == "true" ]]; then
-            if [[ "$GITHUB_REF_TYPE" != "tag" || "$GITHUB_REF_NAME" != "$tag" ]]; then
-              echo "Production publication must be dispatched from the exact release tag" >&2
+            if [[ "$GITHUB_REF_TYPE" != "branch" || "$GITHUB_REF_NAME" != "master" ]]; then
+              echo "Production publication must be dispatched from the reviewed master branch" >&2
               exit 1
             fi
-            if [[ -z "$tag_commit" || "$tag_commit" != "$GITHUB_SHA" ]]; then
-              echo "The selected tag must resolve to this workflow's immutable commit" >&2
+            if [[ -z "$tag_commit" ]]; then
+              echo "The selected release tag must resolve to a commit" >&2
+              exit 1
+            fi
+            if ! git merge-base --is-ancestor "$tag_commit" "$GITHUB_SHA"; then
+              echo "The selected release tag must point to a commit in reviewed master" >&2
               exit 1
             fi
             if [[ -n "$INPUT_SOURCE_COMMIT" && "$INPUT_SOURCE_COMMIT" != "$tag_commit" ]]; then
@@ -161,9 +165,9 @@ jobs:
           echo "artifact_name=${artifact_name}" >> "$GITHUB_OUTPUT"
           echo "Preparing ${tag} from ${source_commit} (${source_tree})"
 
-      - name: Find an immutable prepared artifact from an earlier tag run
+      - name: Find an immutable prepared artifact from an earlier master release run
         id: find_prepared
-        if: ${{ github.ref_type == 'tag' }}
+        if: ${{ github.ref_type == 'branch' && github.ref_name == 'master' && !inputs.dry_run && (inputs.publish_s3 || inputs.publish_github_release || inputs.publish_maven_central || inputs.publish_legacy_maven) }}
         shell: bash
         env:
           ARTIFACT_NAME: ${{ steps.resolve.outputs.artifact_name }}
@@ -172,10 +176,10 @@ jobs:
           set -euo pipefail
           runs_file="$RUNNER_TEMP/release-runs.json"
           gh api --paginate --slurp \
-            "repos/${GITHUB_REPOSITORY}/actions/workflows/release.yml/runs?head_sha=${GITHUB_SHA}&event=workflow_dispatch&per_page=100" \
+            "repos/${GITHUB_REPOSITORY}/actions/workflows/release.yml/runs?branch=master&event=workflow_dispatch&per_page=100" \
             > "$runs_file"
-          run_ids="$(jq -r --arg current "$GITHUB_RUN_ID" --arg sha "$GITHUB_SHA" \
-            '[.[] | .workflow_runs[]] | map(select(.id != ($current | tonumber) and .head_sha == $sha and .status == "completed")) | sort_by(.created_at) | .[].id' \
+          run_ids="$(jq -r --arg current "$GITHUB_RUN_ID" \
+            '[.[] | .workflow_runs[]] | map(select(.id != ($current | tonumber) and .status == "completed")) | sort_by(.created_at) | .[].id' \
             "$runs_file")"
 
           selected_run=""
@@ -211,13 +215,13 @@ jobs:
             echo "prior_run_seen=false" >> "$GITHUB_OUTPUT"
           fi
           if [ -n "$selected_run" ]; then
-            echo "Found immutable prepared assets in prior tag run ${selected_run}."
+            echo "Found immutable prepared assets in prior master release run ${selected_run}."
           else
             echo "No prior prepared artifact found; preparing from the exact package commit."
           fi
 
       - name: Refuse to regenerate an expired canonical release bundle
-        if: ${{ github.ref_type == 'tag' && steps.find_prepared.outputs.canonical_missing == 'true' }}
+        if: ${{ steps.find_prepared.outputs.canonical_missing == 'true' }}
         shell: bash
         run: |
           echo "An earlier successful preparation exists but its immutable artifact is unavailable; restore that exact artifact before any further release dispatch." >&2
@@ -569,7 +573,6 @@ jobs:
           args=(
             --ref-type "$GITHUB_REF_TYPE"
             --ref-name "$GITHUB_REF_NAME"
-            --workflow-sha "$GITHUB_SHA"
             --tag "$TAG"
             --tag-commit "$TAG_COMMIT"
             --source-commit "$SOURCE_COMMIT"
