@@ -41,12 +41,13 @@ consumer evidence is recorded in their companion plans.
 
 - [x] 2026-12-07: M0 verified the SDK build/package lanes, Android minimum,
   Windows generator and CRT, iOS device settings, and Java 17 converter path.
-- [~] 2026-12-07: M2 froze the exact integration source SHA and clarified the
-  mobile build/link gate: Android API 24 plus separate iOS device and simulator
-  arm64 consumers. MDB and depot have passed those local consumer gates using
-  a policy descendant of the SDK depot base pin. SDK source stays at
-  bdd93f07fa1d59ede729d3d4db674215a045ea21; its ref stays
-  0fd3c98727c87a441bc9c8d2c8dd2b731ef0861a.
+- [x] 2026-12-07: M2 froze the exact integration source SHA, passed the local
+  Android API 24 APK/consumer/emulator checks and separate iOS device/simulator
+  consumer links, and qualified the local Linux and Win32 x86 consumer lanes.
+  SDK source stays at bdd93f07fa1d59ede729d3d4db674215a045ea21; its depot ref
+  stays 0fd3c98727c87a441bc9c8d2c8dd2b731ef0861a. Physical Android, iOS 13
+  runtime, and canonical Visual Studio execution remain environment-dependent
+  follow-ups; see the resolved matrix below.
 - [ ] M5: add an explicit MDB portable-class projection input to Gradle,
   J2TC validation, and NativeBridgeGenerator. Register TCVM NMParams wrappers
   and compare the JVM and TCVM fixture.
@@ -99,17 +100,20 @@ JVM/package host smoke only. It cannot satisfy the required Windows Win32 x86
 lane. WinCE is excluded.
 
 The current Linux SDK workflow uses v1.0.7 container images. The depot native
-build policy at its pinned ref uses v2.0.4. M2 must align the images or prove
-the resulting glibc and ARMv7 ABI closure through link maps and consumers.
+build policy at its pinned ref uses v2.0.4. M2 qualified the MDB static package
+against the exact v1.0.7 glibc 2.27 profiles and ARMv7 hard-float ABI; this is
+the compatibility evidence for the selected SDK targets, without changing the
+upstream workflows or depot base pin.
 
-M2 mobile acceptance closes only after the API 24 Android APK and a clean
-static consumer link pass, and after separate iOS arm64 device and simulator
-builds plus clean consumer links pass. Check the Android manifest's effective
-minSdk and inspect iOS platform/minimum-version metadata in the linked outputs.
-The local host has no Android emulator executable or connected device and no
-iOS 13 simulator runtime. An iOS 27.2 simulator smoke, if run, proves only
-modern-runtime execution; it does not prove iOS 13 runtime behavior. Device
-runtime on Android and iOS remains separate from compile/link evidence.
+M2 mobile acceptance is closed: the API 24 Android APK and clean static
+consumer link passed, as did separate iOS arm64 device and simulator builds and
+clean consumer links. The Android manifest's effective minSdk and iOS
+platform/minimum-version metadata were checked in the linked outputs.
+The local host has Android Emulator 36.3.10 and an Android 7/API 24 arm64 AVD,
+but no physical Android device. It also has an iOS 27.2 simulator, but no iOS
+13 runtime. An iOS 27.2 simulator smoke proves modern-runtime execution only;
+it does not prove iOS 13 runtime behavior. Device runtime on Android and iOS
+remains separate from compile/link evidence.
 
 MDB recorded these local results on 2026-12-07: the APK manifest reports API
 24, target SDK 36, and arm64-v8a; the clean Android API 24 static consumer
@@ -118,8 +122,25 @@ simulator archive and consumer report iOS Simulator minimum 14.0. The available
 iPhone 18 Pro / iOS 27.2 simulator also launched the CPU/Skia demo and rendered
 its scene and native controls. See the canonical MDB plan for archive hashes,
 logs, and screenshot. The modern simulator result does not prove iOS 13 runtime
-behavior. Android runtime is unverified, and Linux/Win32 consumer gates need
-external build environments.
+behavior. Android runtime passed on the API 24 emulator. Linux and Win32 x86
+evidence is summarized in the resolved matrix below; the canonical Windows
+Visual Studio runner remains unavailable locally.
+
+### M2 resolved local build matrix
+
+| Lane | Resolved toolchain and result | Limits |
+|---|---|---|
+| macOS arm64 SDL2 desktop | Xcode 27.2, CMake 4.3.0, Ninja 1.11.1; `scripts/test-sdl2-cpu-skia.sh` passed CTest 12/12, linked a clean installed-package consumer, and rendered three frames | Local macOS host; canonical xcode-27 CI was not dispatched |
+| Android arm64-v8a | SDK/target 36, minSdk 24, NDK 28.2.13676358; APK, clean consumer, and Android 7/API 24 `MDB_M2_API24_ARM64` emulator smoke passed | No physical Android device |
+| iOS arm64 device | Xcode 27.2; rebuilt pinned Skia r8 objects and clean consumer report device minimum 13.0 | No iOS 13 runtime/device smoke |
+| iOS arm64 simulator | Xcode 27.2; rebuilt pinned Skia r8 objects and clean consumer report simulator minimum 14.0; iOS 27.2 runtime smoke passed | Modern runtime does not establish iOS 13 behavior |
+| Linux x86_64 | `totalcross/linux-amd64:v1.0.7`, GCC 7.5.0, GLIBC 2.27; clean consumer built, linked, and ran under QEMU x86_64 | Consumer is a static MDB integration fixture, not a full upstream VM release run |
+| Linux aarch64 | `totalcross/linux-arm64:v1.0.7`, GCC 7.5.0, GLIBC 2.27; clean consumer built, linked, and ran | Consumer is a static MDB integration fixture, not a full upstream VM release run |
+| Linux armv7l | Exact v1.0.7 armhf sysroot (GLIBC 2.27), GCC 11.4 hard-float cross tools, GCC 7.5 C++17 renderer compile, QEMU Cortex-A7; clean consumer and headless Skia/resource smokes passed | Merged ELF CPU attribute is v8 because zlib-ng carries two runtime-dispatched ARMv8 objects; tested Cortex-A7 paths pass |
+| Windows Win32 x86 | clang-cl/LLD 23.1.7, xwin 0.10.0, Windows SDK 10.0.26100, static `/MT` Release; PE32/I386 clean consumer link passed | No Windows execution or canonical Visual Studio 17 2022 runner; Debug `/MTd` is not qualified |
+
+Full logs, binary hashes, and archive hashes are recorded in the canonical MDB
+plan `plans/mdb-luna-integration.md` in the companion worktree.
 
 ## Java 17 and Converter Evidence
 
@@ -229,20 +250,19 @@ inspection confirmed the listed profiles. No native cross-build, package, JNI
 run, TCZ conversion, Android runtime, or iOS device/simulator build was run in
 M0 because this milestone is planning-only.
 
-Before M2 implementation, source inspection at the exact pinned revision
-confirmed Android SDK/target 36, minSdk 24, NDK 28.2.13676358, and iOS
-deployment 13.0 on xcode-27. Local Xcode 27.2, Android SDK 36, and NDK
-28.2.13676358 are available. Android runtime smoke is unavailable locally;
-iOS 13 runtime is unavailable, though iOS 27.2 simulator runtime is installed.
-These are environment facts, not build/link results.
+At the exact pinned revision, source inspection confirmed Android SDK/target
+36, minSdk 24, NDK 28.2.13676358, and iOS deployment 13.0 on xcode-27. The
+local API 24 emulator smoke and iOS 27.2 simulator smoke are now recorded above;
+neither implies physical-device coverage or iOS 13 runtime coverage.
 
 ## Risks and Open Questions
 
-- M2 must reconcile the v1.0.7 SDK Linux images with depot v2.0.4 images and
-  confirm glibc/ARMv7 compatibility.
-- M4 must link against the current Skia artifacts under Xcode 27 and verify the
-  iOS 13 deployment target. The depot Skia iOS build manifest records Xcode 16.4
-  and iOS 18.5 SDK roots but does not state a minimum deployment target.
+- M2's local Linux consumer evidence qualifies v1.0.7 glibc 2.27 and ARMv7
+  hard-float compatibility for MDB. It does not replace an upstream full VM
+  release run in every canonical CI lane.
+- M4 must stage the qualified Skia outputs with provenance and checksums. The
+  published r8 iOS archives remain above the required deployment floors; the
+  locally rebuilt archives are recorded in the MDB plan.
 - M6 needs an actual Windows 2022 x86 JVM runner for the required JNI smoke.
 - The repository SDK contains the selected Roboto font bytes; the fixture must
   preserve its license notice when packaging the test resource.
@@ -256,9 +276,10 @@ wrapper writes local logs under TotalCrossSDK/agent-logs.
 
 ## Outcomes & Retrospective
 
-M0 froze the SDK-side release matrix, verified Java 17 converter handling, and
-identified the Linux image and iOS simulator qualification gaps for later
-milestones. No SDK runtime or release behavior changed.
+M0 froze the SDK-side release matrix and verified Java 17 converter handling.
+M2 qualified the local MDB consumer matrix against the pinned SDK contract,
+including API 24 runtime and Linux v1.0.7 compatibility. No SDK source,
+workflow, runtime, or release behavior changed.
 
 M2 planning retains the canonical TotalCross source and package workflows
 unchanged. It assigns Android API 24 dependency policy to the depot worktree
