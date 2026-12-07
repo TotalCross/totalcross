@@ -414,7 +414,7 @@ jobs:
           role-to-assume: ${{ env.AWS_RELEASE_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
 
-      - name: Check AWS identity, bucket reads, and simulated object permissions
+      - name: Check AWS identity, release-prefix listing, and simulated permissions
         shell: bash
         env:
           RELEASE_VERSION: ${{ inputs.tag }}
@@ -425,17 +425,8 @@ jobs:
           version_prefix="${version%.*}"
           bucket_arn="arn:aws:s3:::${S3_BUCKET}"
           object_arn="${bucket_arn}/${version_prefix}/*"
-          # These are read-only probes. The target key must support a reliable
-          # 404/403 distinction before the publisher can safely reconcile it.
-          aws s3api head-object \
-            --bucket "$S3_BUCKET" \
-            --key "7.2/TotalCross-7.2.2.zip" \
-            --query ContentLength --output text >/dev/null
-          aws s3api list-objects-v2 \
-            --bucket "$S3_BUCKET" \
-            --prefix "${version_prefix}/TotalCross-${version}.zip" \
-            --max-keys 1 --query KeyCount --output text >/dev/null
-
+          # Read-only simulation checks object access; ListBucket checks the
+          # exact release key prefix used to distinguish missing from forbidden.
           if list_simulation="$(aws iam simulate-principal-policy \
               --policy-source-arn "$AWS_RELEASE_ROLE_ARN" \
               --action-names s3:ListBucket \
@@ -454,24 +445,34 @@ jobs:
               jq -r '.EvaluationResults[] | select(.EvalDecision != "allowed") | [.EvalActionName,.EvalDecision] | @tsv' <<<"$list_simulation" >&2
               jq -r '.EvaluationResults[] | select(.EvalDecision != "allowed") | [.EvalActionName,.EvalDecision] | @tsv' <<<"$object_simulation" >&2
               echo "IAM policy simulation denied a required S3 list or object action" >&2
-              exit 1
+              simulation=denied
+            else
+              echo "IAM policy simulation allowed s3:ListBucket, s3:GetObject, and s3:PutObject"
+              simulation=allowed
             fi
-            echo "IAM policy simulation allowed s3:ListBucket, s3:GetObject, and s3:PutObject"
-            simulation=allowed
           else
             echo "::warning::IAM policy simulation was unavailable; no write permission is proven."
             echo "IAM simulation: INCOMPLETE (see runner error output)" >> "$GITHUB_STEP_SUMMARY"
             simulation=incomplete
           fi
 
+          key_count="$(aws s3api list-objects-v2 \
+            --bucket "$S3_BUCKET" \
+            --prefix "${version_prefix}/TotalCross-${version}.zip" \
+            --max-keys 1 --query KeyCount --output text)"
+          if [ "$simulation" = "denied" ]; then
+            echo "IAM policy simulation denied a required S3 list or object action" >&2
+            exit 1
+          fi
+
           {
             echo "### AWS read-only preflight"
             echo "- GitHub OIDC role assumption: passed"
-            echo "- Existing-object read and exact release-prefix listing: passed"
+            echo "- Exact release-prefix listing: passed (up to ${key_count} matching key)"
             if [ "$simulation" = "allowed" ]; then
-              echo "- Simulated list/read/write policy: allowed"
+              echo "- Simulated ListBucket/GetObject/PutObject policy: allowed"
             else
-              echo "- Simulated list/read/write policy: inconclusive"
+              echo "- Simulated ListBucket/GetObject/PutObject policy: inconclusive"
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
