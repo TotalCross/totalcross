@@ -186,14 +186,16 @@ def existing_asset_action(existing_sha256: str | None, expected_sha256: str) -> 
     return "skip"
 
 
-def s3_head_action(status_code: str, expected_sha256: str, existing_sha256: str | None = None) -> str:
-    if status_code == "404":
-        return existing_asset_action(None, expected_sha256)
+def s3_put_action(status_code: str, expected_sha256: str, existing_sha256: str | None = None) -> str:
     if status_code == "200":
+        return "uploaded"
+    if status_code == "409":
+        return "retry"
+    if status_code == "412":
         if existing_sha256 is None:
-            raise ValueError("S3 HEAD succeeded but the existing object hash was not checked")
+            raise ValueError("S3 conditional PUT found an existing object but its hash was not checked")
         return existing_asset_action(existing_sha256, expected_sha256)
-    raise ValueError(f"S3 HEAD returned HTTP {status_code}; refusing to treat it as a missing object")
+    raise ValueError(f"S3 conditional PUT returned HTTP {status_code}; refusing to continue")
 
 
 def validate_github_release_snapshot(release: dict, tag: str, expected_notes: str) -> None:
@@ -443,7 +445,7 @@ def main() -> int:
     asset_parser.add_argument("--expected-sha256", required=True)
     asset_parser.add_argument("--existing-sha256")
 
-    s3_parser = subparsers.add_parser("s3-head-action")
+    s3_parser = subparsers.add_parser("s3-put-action")
     s3_parser.add_argument("--status", required=True)
     s3_parser.add_argument("--expected-sha256", required=True)
     s3_parser.add_argument("--existing-sha256")
@@ -505,8 +507,8 @@ def main() -> int:
             print(f"SHA-256 verified: {args.path.name}")
         elif args.command == "asset-action":
             print(existing_asset_action(args.existing_sha256, args.expected_sha256))
-        elif args.command == "s3-head-action":
-            print(s3_head_action(args.status, args.expected_sha256, args.existing_sha256))
+        elif args.command == "s3-put-action":
+            print(s3_put_action(args.status, args.expected_sha256, args.existing_sha256))
         elif args.command == "validate-github-release":
             validate_github_release_snapshot(
                 json.loads(args.json.read_text(encoding="utf-8")),

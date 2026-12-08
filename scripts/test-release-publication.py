@@ -16,7 +16,7 @@ from release_publication import (
     central_state_action,
     existing_asset_action,
     select_exact_deployment,
-    s3_head_action,
+    s3_put_action,
     sha256_file,
     validate_github_release_snapshot,
     validate_publication_authorization,
@@ -89,17 +89,18 @@ class ReleasePublicationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             existing_asset_action(None, "bad")
 
-    def test_s3_head_only_treats_an_authorized_404_as_missing(self):
+    def test_s3_conditional_put_never_overwrites_and_reconciles_existing_objects(self):
         digest = "1" * 64
-        self.assertEqual(s3_head_action("404", digest), "upload")
-        self.assertEqual(s3_head_action("200", digest, digest), "skip")
+        self.assertEqual(s3_put_action("200", digest), "uploaded")
+        self.assertEqual(s3_put_action("409", digest), "retry")
+        self.assertEqual(s3_put_action("412", digest, digest), "skip")
         with self.assertRaisesRegex(ValueError, "hash was not checked"):
-            s3_head_action("200", digest)
+            s3_put_action("412", digest)
         with self.assertRaisesRegex(ValueError, "different SHA-256"):
-            s3_head_action("200", digest, "2" * 64)
-        for status in ("403", "500", "000"):
+            s3_put_action("412", digest, "2" * 64)
+        for status in ("403", "404", "500", "000"):
             with self.subTest(status=status), self.assertRaisesRegex(ValueError, "refusing"):
-                s3_head_action(status, digest)
+                s3_put_action(status, digest)
 
     def test_github_release_snapshot_requires_exact_tag_notes_and_unique_assets(self):
         release = {
