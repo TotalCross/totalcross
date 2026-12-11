@@ -425,25 +425,35 @@ jobs:
         run: |
           set -euo pipefail
           aws sts get-caller-identity --query Arn --output text
-          version="${RELEASE_VERSION#v}"
-          version_prefix="${version%.*}"
           bucket_arn="arn:aws:s3:::${S3_BUCKET}"
-          object_arn="${bucket_arn}/${version_prefix}/*"
+          version="${RELEASE_VERSION#v}"
+          object_names="$(python3 scripts/release_publication.py \
+            s3-object-names --version "$version")"
+          mapfile -t object_keys < <(jq -r \
+            '.[] | select(type == "string" and contains("/"))' <<<"$object_names")
+          object_arns=()
+          for object_key in "${object_keys[@]}"; do
+            object_arns+=("${bucket_arn}/${object_key}")
+          done
+          if [ "${#object_arns[@]}" -ne 4 ]; then
+            echo "Could not resolve the four exact S3 release object resources" >&2
+            exit 1
+          fi
           # Conditional PutObject avoids bucket listing. Existing objects are
           # read and hash-checked only after S3 rejects an overwrite.
           if object_simulation="$(aws iam simulate-principal-policy \
               --policy-source-arn "$AWS_RELEASE_ROLE_ARN" \
               --action-names s3:GetObject s3:PutObject \
-              --resource-arns "$object_arn" \
+              --resource-arns "${object_arns[@]}" \
               --output json 2>"$RUNNER_TEMP/iam-object-simulation.err")"; then
             object_count="$(jq -r '.EvaluationResults | length' <<<"$object_simulation")"
             object_denied="$(jq -r '[.EvaluationResults[] | select(.EvalDecision != "allowed")] | length' <<<"$object_simulation")"
-            if [ "$object_count" != "2" ] || [ "$object_denied" != "0" ]; then
-              jq -r '.EvaluationResults[] | select(.EvalDecision != "allowed") | [.EvalActionName,.EvalDecision] | @tsv' <<<"$object_simulation" >&2
+            if [ "$object_count" != "8" ] || [ "$object_denied" != "0" ]; then
+              jq -r '.EvaluationResults[] | select(.EvalDecision != "allowed") | [.EvalActionName,.EvalResourceName,.EvalDecision] | @tsv' <<<"$object_simulation" >&2
               echo "IAM policy simulation denied a required S3 object action" >&2
               simulation=denied
             else
-              echo "IAM policy simulation allowed s3:GetObject and s3:PutObject"
+              echo "IAM policy simulation allowed GetObject and PutObject for all four release keys"
               simulation=allowed
             fi
           else
@@ -607,6 +617,7 @@ jobs:
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
           SOURCE_COMMIT: ${{ needs.prepare.outputs.source_commit }}
+          SOURCE_TREE: ${{ needs.prepare.outputs.source_tree }}
         run: |
           set -euo pipefail
           if [ -z "$S3_BUCKET" ]; then
@@ -614,17 +625,27 @@ jobs:
             exit 1
           fi
 
-          version_prefix="${VERSION%.*}"
-          zip_name="TotalCross-${VERSION}.zip"
-          manifest_name="release-manifest.json"
-          sidecar_name="${zip_name}.sha256"
-          manifest_sidecar="${manifest_name}.sha256"
+          s3_names="$(python3 scripts/release_publication.py s3-object-names --version "$VERSION")"
+          zip_name="$(jq -er '.zip_name' <<<"$s3_names")"
+          zip_key="$(jq -er '.zip_key' <<<"$s3_names")"
+          zip_sidecar_name="$(jq -er '.zip_sidecar_name' <<<"$s3_names")"
+          zip_sidecar_key="$(jq -er '.zip_sidecar_key' <<<"$s3_names")"
+          manifest_name="$(jq -er '.manifest_name' <<<"$s3_names")"
+          manifest_key="$(jq -er '.manifest_key' <<<"$s3_names")"
+          manifest_sidecar_name="$(jq -er '.manifest_sidecar_name' <<<"$s3_names")"
+          manifest_sidecar_key="$(jq -er '.manifest_sidecar_key' <<<"$s3_names")"
           local_zip="release-assets/${zip_name}"
-          expected_zip_sha="$(jq -r --arg name "$zip_name" '.assets[$name].sha256' "release-assets/${manifest_name}")"
+          internal_manifest="release-assets/release-manifest.json"
+          expected_zip_sha="$(jq -er --arg name "$zip_name" '.assets[$name].sha256' "$internal_manifest")"
           if [ "$expected_zip_sha" = "null" ] || [ -z "$expected_zip_sha" ]; then
             echo "Release manifest does not contain the SDK ZIP checksum" >&2
             exit 1
           fi
+          expected_manifest_sha="$(shasum -a 256 "$internal_manifest" | awk '{print $1}')"
+          manifest_sidecar_file="${RUNNER_TEMP}/${manifest_sidecar_name}"
+          python3 scripts/release_publication.py s3-manifest-sidecar \
+            --version "$VERSION" --manifest "$internal_manifest" > "$manifest_sidecar_file"
+          expected_manifest_sidecar_sha="$(shasum -a 256 "$manifest_sidecar_file" | awk '{print $1}')"
 
           reconcile_object() {
             local file="$1" key="$2" expected="$3" error_file="$RUNNER_TEMP/s3-put.err"
@@ -667,20 +688,36 @@ jobs:
             return 1
           }
 
-          zip_key="${version_prefix}/${zip_name}"
           reconcile_object "$local_zip" "$zip_key" "$expected_zip_sha"
-          reconcile_object "release-assets/${sidecar_name}" "${version_prefix}/${sidecar_name}" \
-            "$(shasum -a 256 "release-assets/${sidecar_name}" | awk '{print $1}')"
-          reconcile_object "release-assets/${manifest_name}" "${version_prefix}/${manifest_name}" \
-            "$(shasum -a 256 "release-assets/${manifest_name}" | awk '{print $1}')"
-          reconcile_object "release-assets/${manifest_sidecar}" "${version_prefix}/${manifest_sidecar}" \
-            "$(shasum -a 256 "release-assets/${manifest_sidecar}" | awk '{print $1}')"
+          reconcile_object "release-assets/${zip_sidecar_name}" "$zip_sidecar_key" \
+            "$(shasum -a 256 "release-assets/${zip_sidecar_name}" | awk '{print $1}')"
+          reconcile_object "$internal_manifest" "$manifest_key" "$expected_manifest_sha"
+          reconcile_object "$manifest_sidecar_file" "$manifest_sidecar_key" \
+            "$expected_manifest_sidecar_sha"
+
+          verify_public_object() {
+            local key="$1" output="$2" expected="$3"
+            curl --fail --location --silent --show-error \
+              "https://${S3_BUCKET}.s3.amazonaws.com/${key}" --output "$output"
+            python3 scripts/release_publication.py verify-file --path "$output" --sha256 "$expected"
+          }
 
           public_zip="${RUNNER_TEMP}/${zip_name}"
-          curl --fail --location --silent --show-error \
-            "https://${S3_BUCKET}.s3.amazonaws.com/${zip_key}" --output "$public_zip"
-          python3 scripts/release_publication.py verify-file \
-            --path "$public_zip" --sha256 "$expected_zip_sha"
+          public_zip_sidecar="${RUNNER_TEMP}/${zip_sidecar_name}"
+          public_manifest="${RUNNER_TEMP}/${manifest_name}"
+          public_manifest_sidecar="${RUNNER_TEMP}/${manifest_sidecar_name}"
+          verify_public_object "$zip_key" "$public_zip" "$expected_zip_sha"
+          verify_public_object "$zip_sidecar_key" "$public_zip_sidecar" \
+            "$(shasum -a 256 "release-assets/${zip_sidecar_name}" | awk '{print $1}')"
+          verify_public_object "$manifest_key" "$public_manifest" "$expected_manifest_sha"
+          verify_public_object "$manifest_sidecar_key" "$public_manifest_sidecar" \
+            "$expected_manifest_sidecar_sha"
+          grep -Fxq "$expected_zip_sha  ${zip_name}" "$public_zip_sidecar"
+          grep -Fxq "$expected_manifest_sha  ${manifest_name}" "$public_manifest_sidecar"
+          jq -e --arg version "$VERSION" --arg commit "$SOURCE_COMMIT" --arg tree "$SOURCE_TREE" \
+            '.version == $version and .source.commit == $commit and .source.tree == $tree' \
+            "$public_manifest" >/dev/null
+          unzip -tqq "$public_zip"
 
   publish_github_release:
     name: Create or resume GitHub Release
@@ -910,7 +947,8 @@ jobs:
             rm -rf "$target"
             mkdir -p "$target"
             unzip -q "$bundle" -d "$target"
-            printf '%s\n' "$target/repository/com/totalcross/totalcross-sdk/${VERSION}"
+            python3 scripts/release_publication.py central-bundle-version-dir \
+              --root "$target" --version "$VERSION"
           }
 
           verify_public_central() {
