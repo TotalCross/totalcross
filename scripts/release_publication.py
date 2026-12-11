@@ -15,6 +15,8 @@ from pathlib import Path, PurePosixPath
 import re
 import sys
 import tempfile
+from typing import Iterable
+from urllib.parse import urlsplit
 import zipfile
 
 sys.dont_write_bytecode = True
@@ -196,6 +198,86 @@ def s3_put_action(status_code: str, expected_sha256: str, existing_sha256: str |
             raise ValueError("S3 conditional PUT found an existing object but its hash was not checked")
         return existing_asset_action(existing_sha256, expected_sha256)
     raise ValueError(f"S3 conditional PUT returned HTTP {status_code}; refusing to continue")
+
+
+def s3_content_type(key: str) -> str:
+    name = PurePosixPath(key).name
+    if name.endswith(".sha256"):
+        return "text/plain; charset=utf-8"
+    if name.endswith(".json"):
+        return "application/json"
+    if name.endswith(".zip"):
+        return "application/zip"
+    raise ValueError(f"unsupported S3 release object content type: {name!r}")
+
+
+def s3_debug_summary(lines: Iterable[str], key: str) -> dict[str, str | None]:
+    if not key or "\n" in key or "\r" in key:
+        raise ValueError("S3 diagnostic key must be a non-empty single line")
+
+    result: dict[str, str | None] = {
+        "key": key,
+        "endpoint": None,
+        "signing_region": None,
+        "http_status": None,
+        "request_id": None,
+        "error_code": None,
+    }
+    endpoint_pattern = re.compile(
+        r"(?:url=|Endpoint provider result:\s*)(https?://[^\s,'\">]+)", re.IGNORECASE
+    )
+    signing_region_pattern = re.compile(
+        r"\b\d{8}/([a-z0-9-]+)/s3/aws4_request\b", re.IGNORECASE
+    )
+    status_patterns = (
+        re.compile(r"\bHTTPStatusCode['\"]?\s*:\s*['\"]?(\d{3})", re.IGNORECASE),
+        re.compile(r"\bstatus_code\s*[:=]\s*['\"]?(\d{3})", re.IGNORECASE),
+        re.compile(r"\bHTTP/\d(?:\.\d)?\"?\s+(\d{3})\b", re.IGNORECASE),
+    )
+    request_id_pattern = re.compile(
+        r"(?:x-amz-request-id|RequestId)['\"]?\s*[:=]\s*['\"]?([A-Za-z0-9-]+)",
+        re.IGNORECASE,
+    )
+    xml_request_id_pattern = re.compile(r"<RequestId>\s*([^<\s]+)", re.IGNORECASE)
+    error_patterns = (
+        re.compile(r"<Code>\s*([^<\s]+)", re.IGNORECASE),
+        re.compile(r"An error occurred \(([^)]+)\)", re.IGNORECASE),
+        re.compile(r"['\"]Code['\"]\s*:\s*['\"]([^'\"]+)", re.IGNORECASE),
+    )
+    status_by_error = {
+        "AccessDenied": "403",
+        "PreconditionFailed": "412",
+        "ConditionalRequestConflict": "409",
+    }
+
+    for line in lines:
+        endpoint_match = endpoint_pattern.search(line)
+        if endpoint_match:
+            parsed = urlsplit(endpoint_match.group(1))
+            if parsed.scheme in {"http", "https"} and parsed.hostname:
+                result["endpoint"] = f"{parsed.scheme}://{parsed.netloc}"
+
+        region_match = signing_region_pattern.search(line)
+        if region_match:
+            result["signing_region"] = region_match.group(1)
+
+        for pattern in status_patterns:
+            status_match = pattern.search(line)
+            if status_match:
+                result["http_status"] = status_match.group(1)
+
+        request_id_match = request_id_pattern.search(line) or xml_request_id_pattern.search(line)
+        if request_id_match:
+            result["request_id"] = request_id_match.group(1)
+
+        for pattern in error_patterns:
+            error_match = pattern.search(line)
+            if error_match:
+                result["error_code"] = error_match.group(1)
+
+    if result["http_status"] is None and result["error_code"] in status_by_error:
+        result["http_status"] = status_by_error[result["error_code"]]
+    return result
 
 
 def validate_github_release_snapshot(release: dict, tag: str, expected_notes: str) -> None:
@@ -496,6 +578,12 @@ def main() -> int:
     s3_sidecar_parser.add_argument("--version", required=True)
     s3_sidecar_parser.add_argument("--manifest", type=Path, required=True)
 
+    s3_content_type_parser = subparsers.add_parser("s3-content-type")
+    s3_content_type_parser.add_argument("--key", required=True)
+
+    s3_debug_parser = subparsers.add_parser("s3-debug-summary")
+    s3_debug_parser.add_argument("--key", required=True)
+
     central_dir_parser = subparsers.add_parser("central-bundle-version-dir")
     central_dir_parser.add_argument("--root", type=Path, required=True)
     central_dir_parser.add_argument("--version", required=True)
@@ -563,6 +651,10 @@ def main() -> int:
             print(json.dumps(s3_release_object_names(args.version), sort_keys=True))
         elif args.command == "s3-manifest-sidecar":
             print(s3_versioned_manifest_sidecar(args.manifest, args.version), end="")
+        elif args.command == "s3-content-type":
+            print(s3_content_type(args.key))
+        elif args.command == "s3-debug-summary":
+            print(json.dumps(s3_debug_summary(sys.stdin, args.key), sort_keys=True))
         elif args.command == "central-bundle-version-dir":
             print(central_bundle_version_dir(args.root, args.version))
         elif args.command == "validate-github-release":

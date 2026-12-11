@@ -5,6 +5,7 @@
 # SPDX-License-Identifier: LGPL-2.1-only
 
 import json
+from io import StringIO
 from pathlib import Path
 import tempfile
 import unittest
@@ -18,6 +19,8 @@ from release_publication import (
     existing_asset_action,
     select_exact_deployment,
     s3_put_action,
+    s3_content_type,
+    s3_debug_summary,
     sha256_file,
     s3_release_object_names,
     s3_versioned_manifest_sidecar,
@@ -104,6 +107,62 @@ class ReleasePublicationTests(unittest.TestCase):
         for status in ("403", "404", "500", "000"):
             with self.subTest(status=status), self.assertRaisesRegex(ValueError, "refusing"):
                 s3_put_action(status, digest)
+
+    def test_s3_objects_use_explicit_content_types(self):
+        self.assertEqual(s3_content_type("7.3/TotalCross-7.3.0.zip"), "application/zip")
+        self.assertEqual(
+            s3_content_type("7.3/TotalCross-7.3.0-manifest.json"), "application/json"
+        )
+        self.assertEqual(
+            s3_content_type("7.3/TotalCross-7.3.0.zip.sha256"),
+            "text/plain; charset=utf-8",
+        )
+        self.assertEqual(
+            s3_content_type("7.3/TotalCross-7.3.0-manifest.json.sha256"),
+            "text/plain; charset=utf-8",
+        )
+        with self.assertRaisesRegex(ValueError, "unsupported"):
+            s3_content_type("7.3/unexpected.bin")
+
+    def test_s3_debug_summary_extracts_diagnostics_without_credentials(self):
+        debug = StringIO(
+            "\n".join(
+                (
+                    "Endpoint provider result: "
+                    "https://totalcross-release.s3.us-west-2.amazonaws.com",
+                    "Sending http request: <AWSPreparedRequest "
+                    "url=https://totalcross-release.s3.us-west-2.amazonaws.com/7.3/TotalCross-7.3.0.zip, "
+                    "headers={'Authorization': 'AWS4-HMAC-SHA256 Credential=AKIAEXAMPLE/20261211/"
+                    "us-west-2/s3/aws4_request, SignedHeaders=host, Signature=SIGNATURESECRET', "
+                    "'X-Amz-Security-Token': 'SESSIONSECRET'}>",
+                    "Response: {'ResponseMetadata': {'HTTPStatusCode': 403, "
+                    "'HTTPHeaders': {'x-amz-request-id': 'REQUEST-123'}}, "
+                    "'Error': {'Code': 'AccessDenied'}}",
+                )
+            )
+        )
+        summary = s3_debug_summary(debug, "7.3/TotalCross-7.3.0.zip")
+        self.assertEqual(
+            summary["endpoint"], "https://totalcross-release.s3.us-west-2.amazonaws.com"
+        )
+        self.assertEqual(summary["signing_region"], "us-west-2")
+        self.assertEqual(summary["http_status"], "403")
+        self.assertEqual(summary["request_id"], "REQUEST-123")
+        self.assertEqual(summary["error_code"], "AccessDenied")
+        serialized = json.dumps(summary)
+        for secret_marker in (
+            "AKIAEXAMPLE",
+            "SIGNATURESECRET",
+            "SESSIONSECRET",
+            "Authorization",
+        ):
+            self.assertNotIn(secret_marker, serialized)
+
+        inferred = s3_debug_summary(
+            StringIO("An error occurred (AccessDenied) during PutObject"),
+            "7.3/TotalCross-7.3.0.zip",
+        )
+        self.assertEqual(inferred["http_status"], "403")
 
     def test_s3_release_keys_are_patch_specific_under_major_minor_prefix(self):
         expected = {
