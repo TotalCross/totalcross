@@ -399,7 +399,7 @@ jobs:
       contents: read
       id-token: write
     env:
-      AWS_REGION: us-east-1
+      AWS_REGION: us-west-2
       S3_BUCKET: ${{ secrets.S3_BUCKET }}
       AWS_RELEASE_ROLE_ARN: arn:aws:iam::801206326054:role/github-action-release
     steps:
@@ -596,7 +596,7 @@ jobs:
       actions: read
       id-token: write
     env:
-      AWS_REGION: us-east-1
+      AWS_REGION: us-west-2
       AWS_RELEASE_ROLE_ARN: arn:aws:iam::801206326054:role/github-action-release
       S3_BUCKET: ${{ secrets.S3_BUCKET }}
     steps:
@@ -651,23 +651,51 @@ jobs:
           expected_manifest_sidecar_sha="$(shasum -a 256 "$manifest_sidecar_file" | awk '{print $1}')"
 
           reconcile_object() {
-            local file="$1" key="$2" expected="$3" error_file="$RUNNER_TEMP/s3-put.err"
-            local remote_file="$RUNNER_TEMP/s3-existing-object" rc remote_sha attempt action
+            local file="$1" key="$2" expected="$3"
+            local remote_file="$RUNNER_TEMP/s3-existing-object"
+            local diagnostic_file="$RUNNER_TEMP/s3-put-summary.json"
+            local rc remote_sha attempt action content_type aws_rc diagnostics_rc
+            local http_status error_code diagnostic_json request_started_utc
+            local -a pipeline_status
+            content_type="$(python3 scripts/release_publication.py s3-content-type --key "$key")"
             for attempt in 1 2 3; do
-              if aws s3api put-object \
+              request_started_utc="$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
+              set +e
+              aws --debug s3api put-object \
                   --bucket "$S3_BUCKET" \
                   --key "$key" \
                   --body "$file" \
+                  --content-type "$content_type" \
                   --if-none-match '*' \
                   --metadata "sha256=${expected},source-commit=${SOURCE_COMMIT}" \
-                  >/dev/null 2>"$error_file"; then
-                echo "Uploaded missing S3 object: ${key}"
-                return 0
+                  2>&1 >/dev/null |
+                python3 scripts/release_publication.py s3-debug-summary --key "$key" \
+                  >"$diagnostic_file"
+              pipeline_status=("${PIPESTATUS[@]}")
+              aws_rc="${pipeline_status[0]:-1}"
+              diagnostics_rc="${pipeline_status[1]:-1}"
+              set -e
+
+              if [ -s "$diagnostic_file" ]; then
+                diagnostic_json="$(<"$diagnostic_file")"
+                rm -f "$diagnostic_file"
+                jq -c --arg requestStartedUtc "$request_started_utc" \
+                  '. + {request_started_utc: $requestStartedUtc}' <<<"$diagnostic_json"
+                http_status="$(jq -r '.http_status // empty' <<<"$diagnostic_json")"
+                error_code="$(jq -r '.error_code // empty' <<<"$diagnostic_json")"
               else
-                rc=$?
+                echo "S3 PUT diagnostics summary unavailable for key=${key}" >&2
+                http_status=""
+                error_code=""
               fi
 
-              if grep -Eq 'PreconditionFailed|412' "$error_file"; then
+              if [ "$aws_rc" -eq 0 ]; then
+                echo "Uploaded missing S3 object: ${key}"
+                return 0
+              fi
+              rc="$aws_rc"
+
+              if [ "$error_code" = "PreconditionFailed" ] || [ "$http_status" = "412" ]; then
                 aws s3 cp "s3://${S3_BUCKET}/${key}" "$remote_file" --only-show-errors
                 remote_sha="$(shasum -a 256 "$remote_file" | awk '{print $1}')"
                 rm -f "$remote_file"
@@ -681,10 +709,10 @@ jobs:
                 return 1
               fi
 
-              if grep -Eq 'ConditionalRequestConflict|409' "$error_file" && [ "$attempt" -lt 3 ]; then
+              if { [ "$error_code" = "ConditionalRequestConflict" ] || [ "$http_status" = "409" ]; } && [ "$attempt" -lt 3 ]; then
                 continue
               fi
-              sed -E 's/(Authorization:|X-Amz-Security-Token:).*/\1 [redacted]/' "$error_file" >&2
+              echo "S3 conditional PUT failed with AWS CLI exit ${rc} for key=${key}" >&2
               return "$rc"
             done
             echo "S3 conditional PUT kept conflicting for ${key}" >&2
