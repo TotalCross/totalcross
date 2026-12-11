@@ -6,404 +6,1077 @@
 name: Release
 
 on:
-  push:
-    tags:
-    - 'v*' # Push events to matching v*, i.e. v6.1.1, v7.0.0
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Version (name of the tag to be referenced)'
+        description: 'Release tag; production runs must dispatch this exact tag'
         required: true
-      publish_maven:
-        description: 'Publish SDK jars to legacy maven.totalcross.com'
+        type: string
+      source_commit:
+        description: 'Optional exact package commit for a publication-free dry run'
+        required: false
+        type: string
+        default: ''
+      dry_run:
+        description: 'Prepare and validate without external publication'
+        required: false
+        type: boolean
+        default: true
+      publish_s3:
+        description: 'Publish the SDK ZIP and provenance files to S3'
+        required: false
+        type: boolean
+        default: false
+      publish_github_release:
+        description: 'Create or safely resume the GitHub Release'
         required: false
         type: boolean
         default: false
       publish_maven_central:
-        description: 'Publish SDK bundle to Maven Central'
+        description: 'Publish the Maven Central bundle through the Portal API'
         required: false
         type: boolean
         default: false
-      dry_run:
-        description: 'Prepare and validate the release without external publication'
+      publish_legacy_maven:
+        description: 'Publish the Maven artifacts to legacy Artifactory'
+        required: false
+        type: boolean
+        default: false
+      authorization:
+        description: 'For production, type PUBLISH <tag> <full-tag-commit>'
+        required: false
+        type: string
+        default: ''
+      preflight_aws:
+        description: 'Run read-only AWS OIDC and S3 permission checks'
+        required: false
+        type: boolean
+        default: true
+      preflight_central:
+        description: 'Run read-only Sonatype namespace and Maven checks'
         required: false
         type: boolean
         default: true
 
 permissions:
-  contents: write
-  id-token: write
+  contents: read
+
+concurrency:
+  group: totalcross-release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
 
 jobs:
-  release:
-    name: Create Release
+  prepare:
+    name: Prepare immutable release assets
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
     environment: maven-central
+    outputs:
+      tag: ${{ steps.resolve.outputs.tag }}
+      version: ${{ steps.resolve.outputs.version }}
+      source_commit: ${{ steps.resolve.outputs.source_commit }}
+      source_tree: ${{ steps.resolve.outputs.source_tree }}
+      tag_commit: ${{ steps.resolve.outputs.tag_commit }}
+      artifact_name: ${{ steps.resolve.outputs.artifact_name }}
     env:
-      PUBLISH_MAVEN: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_maven == true }}
-      PUBLISH_MAVEN_CENTRAL: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_maven_central == true }}
-      # Keep omitted manual inputs safe: only an explicit unchecked/false
-      # value disables dry-run publication guards.
-      DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.dry_run != 'false' }}
       MAVEN_GPG_FINGERPRINT: 052B61DD040CAB45ED61E32F632AAD9D5CCA3531
     steps:
-      - name: Checkout code
+      - name: Checkout release workflow
         uses: actions/checkout@v6
         with:
           fetch-depth: 0
 
-      - name: Resolve release version
-        id: release-version
+      - name: Resolve immutable source and release identity
+        id: resolve
         shell: bash
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_SOURCE_COMMIT: ${{ inputs.source_commit }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          PUBLISH_S3: ${{ inputs.publish_s3 }}
+          PUBLISH_GITHUB_RELEASE: ${{ inputs.publish_github_release }}
+          PUBLISH_MAVEN_CENTRAL: ${{ inputs.publish_maven_central }}
+          PUBLISH_LEGACY_MAVEN: ${{ inputs.publish_legacy_maven }}
         run: |
           set -euo pipefail
 
-          tag="${{ github.event.inputs.tag }}"
-          if [ -z "$tag" ]; then
-            tag="${GITHUB_REF_NAME}"
+          tag="$INPUT_TAG"
+          if ! [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Release tag must use vMAJOR.MINOR.PATCH form" >&2
+            exit 1
           fi
-
           version="${tag#v}"
-          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "Release tag must resolve to a numeric MAJOR.MINOR.PATCH version: ${tag}" >&2
-            exit 1
+          real_publication=false
+          if [[ "$DRY_RUN" != "true" && ( "$PUBLISH_S3" == "true" || "$PUBLISH_GITHUB_RELEASE" == "true" || "$PUBLISH_MAVEN_CENTRAL" == "true" || "$PUBLISH_LEGACY_MAVEN" == "true" ) ]]; then
+            real_publication=true
           fi
 
-          if ! git rev-parse --verify "${tag}^{commit}" >/dev/null 2>&1; then
-            echo "Release tag does not exist in the repository: ${tag}" >&2
-            exit 1
+          tag_commit=""
+          if git rev-parse --verify "refs/tags/${tag}^{commit}" >/dev/null 2>&1; then
+            tag_commit="$(git rev-parse "refs/tags/${tag}^{commit}")"
           fi
-          tag_commit="$(git rev-parse "${tag}^{commit}")"
 
-          # Dry runs exercise the workflow ref and may legitimately consume
-          # the latest successful package produced earlier on the same branch.
-          # Real releases remain pinned to the exact commit referenced by tag.
-          if [ "$DRY_RUN" = "true" ]; then
-            package_branch="$GITHUB_REF_NAME"
-            package_commit=""
-            expected_source_commit=""
-            expected_source_ancestor="$GITHUB_SHA"
+          if [[ "$real_publication" == "true" ]]; then
+            if [[ "$GITHUB_REF_TYPE" != "branch" || "$GITHUB_REF_NAME" != "master" ]]; then
+              echo "Production publication must be dispatched from the reviewed master branch" >&2
+              exit 1
+            fi
+            if [[ -z "$tag_commit" ]]; then
+              echo "The selected release tag must resolve to a commit" >&2
+              exit 1
+            fi
+            if ! git merge-base --is-ancestor "$tag_commit" "$GITHUB_SHA"; then
+              echo "The selected release tag must point to a commit in reviewed master" >&2
+              exit 1
+            fi
+            if [[ -n "$INPUT_SOURCE_COMMIT" && "$INPUT_SOURCE_COMMIT" != "$tag_commit" ]]; then
+              echo "source_commit cannot override the selected production tag" >&2
+              exit 1
+            fi
+            source_commit="$tag_commit"
+          elif [[ -n "$INPUT_SOURCE_COMMIT" ]]; then
+            source_commit="$INPUT_SOURCE_COMMIT"
+          elif [[ -n "$tag_commit" ]]; then
+            source_commit="$tag_commit"
           else
-            package_branch=""
-            package_commit="$tag_commit"
-            expected_source_commit="$tag_commit"
-            expected_source_ancestor=""
+            source_commit="$GITHUB_SHA"
           fi
+
+          if ! [[ "$source_commit" =~ ^([0-9a-fA-F]{40}|[0-9a-fA-F]{64})$ ]]; then
+            echo "source_commit must be a full Git commit object ID" >&2
+            exit 1
+          fi
+          if ! git cat-file -e "${source_commit}^{commit}"; then
+            echo "source_commit is not a commit in this repository" >&2
+            exit 1
+          fi
+          source_commit="$(git rev-parse "${source_commit}^{commit}")"
+          source_tree="$(git rev-parse "${source_commit}^{tree}")"
+          artifact_name="TotalCross-release-${version}-${source_commit}"
 
           echo "tag=${tag}" >> "$GITHUB_OUTPUT"
           echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "source_commit=${source_commit}" >> "$GITHUB_OUTPUT"
+          echo "source_tree=${source_tree}" >> "$GITHUB_OUTPUT"
           echo "tag_commit=${tag_commit}" >> "$GITHUB_OUTPUT"
-          echo "package_branch=${package_branch}" >> "$GITHUB_OUTPUT"
-          echo "package_commit=${package_commit}" >> "$GITHUB_OUTPUT"
-          echo "expected_source_commit=${expected_source_commit}" >> "$GITHUB_OUTPUT"
-          echo "expected_source_ancestor=${expected_source_ancestor}" >> "$GITHUB_OUTPUT"
+          echo "artifact_name=${artifact_name}" >> "$GITHUB_OUTPUT"
+          echo "Preparing ${tag} from ${source_commit} (${source_tree})"
 
-      - name: Download packaged SDK
+      - name: Find an immutable prepared artifact from an earlier master release run
+        id: find_prepared
+        if: ${{ github.ref_type == 'branch' && github.ref_name == 'master' && !inputs.dry_run && (inputs.publish_s3 || inputs.publish_github_release || inputs.publish_maven_central || inputs.publish_legacy_maven) }}
+        shell: bash
+        env:
+          ARTIFACT_NAME: ${{ steps.resolve.outputs.artifact_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          runs_file="$RUNNER_TEMP/release-runs.json"
+          gh api --paginate --slurp \
+            "repos/${GITHUB_REPOSITORY}/actions/workflows/release.yml/runs?branch=master&event=workflow_dispatch&per_page=100" \
+            > "$runs_file"
+          run_ids="$(jq -r --arg current "$GITHUB_RUN_ID" \
+            '[.[] | .workflow_runs[]] | map(select(.id != ($current | tonumber) and .status == "completed")) | sort_by(.created_at) | .[].id' \
+            "$runs_file")"
+
+          selected_run=""
+          canonical_missing=false
+          while IFS= read -r run_id; do
+            [ -n "$run_id" ] || continue
+            jobs_file="$RUNNER_TEMP/release-jobs-${run_id}.json"
+            gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}/jobs?per_page=100" > "$jobs_file"
+            prepare_conclusion="$(jq -r '[.jobs[] | select(.name == "Prepare immutable release assets")][0].conclusion // empty' "$jobs_file")"
+            if [ "$prepare_conclusion" != "success" ]; then
+              continue
+            fi
+
+            artifacts_file="$RUNNER_TEMP/release-artifacts-${run_id}.json"
+            gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}/artifacts?per_page=100" > "$artifacts_file"
+            artifact="$(jq -c --arg name "$ARTIFACT_NAME" \
+              '[.artifacts[] | select(.name == $name)] | sort_by(.created_at) | first // empty' \
+              "$artifacts_file")"
+            if [ -z "$artifact" ] || [ "$(jq -r '.expired' <<<"$artifact")" != "false" ]; then
+              canonical_missing=true
+              break
+            else
+              selected_run="$run_id"
+              break
+            fi
+          done <<< "$run_ids"
+
+          echo "run_id=${selected_run}" >> "$GITHUB_OUTPUT"
+          echo "canonical_missing=${canonical_missing}" >> "$GITHUB_OUTPUT"
+          if [ -n "$run_ids" ]; then
+            echo "prior_run_seen=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "prior_run_seen=false" >> "$GITHUB_OUTPUT"
+          fi
+          if [ -n "$selected_run" ]; then
+            echo "Found immutable prepared assets in prior master release run ${selected_run}."
+          else
+            echo "No prior prepared artifact found; preparing from the exact package commit."
+          fi
+
+      - name: Refuse to regenerate an expired canonical release bundle
+        if: ${{ steps.find_prepared.outputs.canonical_missing == 'true' }}
+        shell: bash
+        run: |
+          echo "An earlier successful preparation exists but its immutable artifact is unavailable; restore that exact artifact before any further release dispatch." >&2
+          exit 1
+
+      - name: Reuse the prepared artifact from its exact prior run
+        id: download_prepared
+        if: ${{ steps.find_prepared.outputs.run_id != '' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ steps.resolve.outputs.artifact_name }}
+          path: release-assets/publish
+          run-id: ${{ steps.find_prepared.outputs.run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Validate reused immutable prepared assets
+        if: ${{ steps.download_prepared.outcome == 'success' }}
+        shell: bash
+        env:
+          TAG: ${{ steps.resolve.outputs.tag }}
+          VERSION: ${{ steps.resolve.outputs.version }}
+          SOURCE_COMMIT: ${{ steps.resolve.outputs.source_commit }}
+          SOURCE_TREE: ${{ steps.resolve.outputs.source_tree }}
+        run: |
+          set -euo pipefail
+          python3 scripts/release_publication.py validate-prepared \
+            --directory release-assets/publish \
+            --version "$VERSION" \
+            --tag "$TAG" \
+            --source-commit "$SOURCE_COMMIT" \
+            --source-tree "$SOURCE_TREE"
+
+      - name: Download SDK package from the exact package commit
+        if: ${{ steps.download_prepared.outcome != 'success' }}
         uses: dawidd6/action-download-artifact@v6
         with:
           workflow: package.yml
           workflow_conclusion: success
-          commit: ${{ steps.release-version.outputs.package_commit }}
-          branch: ${{ steps.release-version.outputs.package_branch }}
-          name: TotalCross-${{ steps.release-version.outputs.version }}
-          path: release-assets
+          commit: ${{ steps.resolve.outputs.source_commit }}
+          name: TotalCross-${{ steps.resolve.outputs.version }}
+          path: release-assets/sdk-package
 
-      - name: Download packaged jars
+      - name: Download SDK JARs from the exact package commit
+        if: ${{ steps.download_prepared.outcome != 'success' }}
         uses: dawidd6/action-download-artifact@v6
         with:
           workflow: package.yml
           workflow_conclusion: success
-          commit: ${{ steps.release-version.outputs.package_commit }}
-          branch: ${{ steps.release-version.outputs.package_branch }}
-          name: TotalCross-${{ steps.release-version.outputs.version }}-jars
+          commit: ${{ steps.resolve.outputs.source_commit }}
+          name: TotalCross-${{ steps.resolve.outputs.version }}-jars
           path: release-assets/jars
 
-      - name: Import Maven signing key
+      - name: Validate package identity and stage exact release notes
+        if: ${{ steps.download_prepared.outcome != 'success' }}
+        shell: bash
+        env:
+          TAG: ${{ steps.resolve.outputs.tag }}
+          VERSION: ${{ steps.resolve.outputs.version }}
+          SOURCE_COMMIT: ${{ steps.resolve.outputs.source_commit }}
+          SOURCE_TREE: ${{ steps.resolve.outputs.source_tree }}
+        run: |
+          set -euo pipefail
+
+          sdk_zip="release-assets/sdk-package/TotalCross-${VERSION}.zip"
+          python3 scripts/release_publication.py validate-package \
+            --version "$VERSION" \
+            --source-commit "$SOURCE_COMMIT" \
+            --source-tree "$SOURCE_TREE" \
+            --repository "$GITHUB_REPOSITORY" \
+            --sdk-zip "$sdk_zip" \
+            --jars-dir release-assets/jars
+
+          notes="release-assets/RELEASE-NOTES-${TAG}.md"
+          git show "${SOURCE_COMMIT}:docs/releases/${VERSION}.md" > "$notes"
+          if [ ! -s "$notes" ] || ! grep -Fxq "# TotalCross ${VERSION}" "$notes"; then
+            echo "Release notes at the exact source commit are missing or invalid" >&2
+            exit 1
+          fi
+          unzip -t "$sdk_zip" >/dev/null
+
+      - name: Import release signing key
+        if: ${{ steps.download_prepared.outcome != 'success' }}
         shell: bash
         env:
           MAVEN_GPG_PRIVATE_KEY: ${{ secrets.JRELEASER_GPG_SECRET_KEY }}
         run: |
           set -euo pipefail
-
           if [ -z "$MAVEN_GPG_PRIVATE_KEY" ]; then
-            echo "MAVEN_GPG_PRIVATE_KEY must be configured" >&2
+            echo "The configured Maven signing key is unavailable" >&2
             exit 1
           fi
-
           printf '%s\n' "$MAVEN_GPG_PRIVATE_KEY" | gpg --batch --import
           gpg --batch --list-secret-keys "$MAVEN_GPG_FINGERPRINT" >/dev/null
 
-      - name: Prepare Maven Central bundle
+      - name: Prepare and validate the Maven Central bundle
+        if: ${{ steps.download_prepared.outcome != 'success' }}
         shell: bash
         env:
           MAVEN_GPG_PASSPHRASE: ${{ secrets.JRELEASER_GPG_PASSPHRASE }}
+          VERSION: ${{ steps.resolve.outputs.version }}
+          SOURCE_COMMIT: ${{ steps.resolve.outputs.source_commit }}
+          SOURCE_TREE: ${{ steps.resolve.outputs.source_tree }}
         run: |
           set -euo pipefail
-
           python3 scripts/prepare-maven-central-bundle.py \
-            --version "${{ steps.release-version.outputs.version }}" \
+            --version "$VERSION" \
             --jars-dir release-assets/jars \
             --output-dir release-assets/maven-central \
             --gpg-fingerprint "$MAVEN_GPG_FINGERPRINT" \
-            --expected-source-commit "${{ steps.release-version.outputs.expected_source_commit }}" \
-            --expected-source-ancestor "${{ steps.release-version.outputs.expected_source_ancestor }}"
+            --expected-source-commit "$SOURCE_COMMIT" \
+            --expected-source-tree "$SOURCE_TREE" \
+            > "$RUNNER_TEMP/central-bundle-manifest.json"
+          jq -c '{sourceCommit, sourceTree, bundle, bundleSha256, fileCount}' \
+            "$RUNNER_TEMP/central-bundle-manifest.json"
 
-      - name: Validate packaged SDK zip
+      - name: Create release manifest and SHA-256 sidecars
+        if: ${{ steps.download_prepared.outcome != 'success' }}
         shell: bash
+        env:
+          TAG: ${{ steps.resolve.outputs.tag }}
+          VERSION: ${{ steps.resolve.outputs.version }}
+          SOURCE_COMMIT: ${{ steps.resolve.outputs.source_commit }}
+          SOURCE_TREE: ${{ steps.resolve.outputs.source_tree }}
         run: |
           set -euo pipefail
 
-          zip_asset="release-assets/TotalCross-${{ steps.release-version.outputs.version }}.zip"
-          if [ ! -f "$zip_asset" ]; then
-            echo "Could not find release zip: $zip_asset" >&2
-            exit 1
-          fi
-          unzip -t "$zip_asset" >/dev/null
+          published="release-assets/publish"
+          mkdir -p "$published"
+          cp "release-assets/sdk-package/TotalCross-${VERSION}.zip" "$published/"
+          cp "release-assets/jars/totalcross-sdk-${VERSION}.jar" "$published/"
+          cp "release-assets/jars/totalcross-sdk-${VERSION}-sources.jar" "$published/"
+          cp "release-assets/jars/totalcross-sdk-${VERSION}-javadoc.jar" "$published/"
+          cp "release-assets/maven-central/totalcross-sdk-${VERSION}-maven-central.zip" "$published/"
+          cp "release-assets/maven-central/central-bundle-manifest.json" "$published/"
+          cp "release-assets/RELEASE-NOTES-${TAG}.md" "$published/"
+          cp "release-assets/maven-central/repository/com/totalcross/totalcross-sdk/${VERSION}/totalcross-sdk-${VERSION}.pom" "$published/"
 
-      - name: Extract release notes
+          python3 scripts/release_publication.py manifest \
+            --directory "$published" \
+            --version "$VERSION" \
+            --tag "$TAG" \
+            --source-commit "$SOURCE_COMMIT" \
+            --source-tree "$SOURCE_TREE"
+
+      - name: Verify prepared release manifest and all SHA-256 sidecars
+        shell: bash
+        env:
+          TAG: ${{ steps.resolve.outputs.tag }}
+          VERSION: ${{ steps.resolve.outputs.version }}
+          SOURCE_COMMIT: ${{ steps.resolve.outputs.source_commit }}
+          SOURCE_TREE: ${{ steps.resolve.outputs.source_tree }}
         run: |
-          version="${{ steps.release-version.outputs.version }}"
-          awk -v version="$version" '
-            $0 ~ "^## \\[" version "\\] - [0-9]{4}-[0-9]{2}-[0-9]{2}$" {
-              emit = 1
-              print
-              next
-            }
-            emit && /^## \[[0-9]+\.[0-9]+\.[0-9]+\] - [0-9]{4}-[0-9]{2}-[0-9]{2}$/ {
-              exit
-            }
-            emit {
-              print
-            }
-          ' CHANGELOG.md > "CHANGELOG-${{ steps.release-version.outputs.tag }}.md"
+          set -euo pipefail
+          python3 scripts/release_publication.py validate-prepared \
+            --directory release-assets/publish \
+            --version "$VERSION" \
+            --tag "$TAG" \
+            --source-commit "$SOURCE_COMMIT" \
+            --source-tree "$SOURCE_TREE"
 
-          if [ ! -s "CHANGELOG-${{ steps.release-version.outputs.tag }}.md" ]; then
-            echo "Could not find changelog entry for ${version}" >&2
+      - name: Upload immutable prepared release assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.resolve.outputs.artifact_name }}
+          path: release-assets/publish/
+          if-no-files-found: error
+          retention-days: 90
+
+  preflight_aws:
+    name: Read-only AWS and S3 preflight
+    if: ${{ inputs.preflight_aws || inputs.publish_s3 }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AWS_REGION: us-east-1
+      S3_BUCKET: ${{ secrets.S3_BUCKET }}
+      AWS_RELEASE_ROLE_ARN: arn:aws:iam::801206326054:role/github-action-release
+    steps:
+      - name: Validate configured bucket and role identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "$S3_BUCKET" ] || [[ "$S3_BUCKET" == */* ]]; then
+            echo "The S3_BUCKET repository secret is missing or malformed" >&2
             exit 1
           fi
 
-      - name: Upload prepared SDK package
-        uses: actions/upload-artifact@v4
+      - name: Assume the release role through GitHub OIDC
+        uses: aws-actions/configure-aws-credentials@v4
         with:
-          name: TotalCross-${{ steps.release-version.outputs.version }}
-          if-no-files-found: error
-          path: release-assets/TotalCross-${{ steps.release-version.outputs.version }}.zip
+          role-to-assume: ${{ env.AWS_RELEASE_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
 
-      - name: Upload prepared release assets
-        uses: actions/upload-artifact@v4
+      - name: Check AWS identity and simulated object permissions
+        shell: bash
+        env:
+          RELEASE_VERSION: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          aws sts get-caller-identity --query Arn --output text
+          version="${RELEASE_VERSION#v}"
+          version_prefix="${version%.*}"
+          bucket_arn="arn:aws:s3:::${S3_BUCKET}"
+          object_arn="${bucket_arn}/${version_prefix}/*"
+          # Conditional PutObject avoids bucket listing. Existing objects are
+          # read and hash-checked only after S3 rejects an overwrite.
+          if object_simulation="$(aws iam simulate-principal-policy \
+              --policy-source-arn "$AWS_RELEASE_ROLE_ARN" \
+              --action-names s3:GetObject s3:PutObject \
+              --resource-arns "$object_arn" \
+              --output json 2>"$RUNNER_TEMP/iam-object-simulation.err")"; then
+            object_count="$(jq -r '.EvaluationResults | length' <<<"$object_simulation")"
+            object_denied="$(jq -r '[.EvaluationResults[] | select(.EvalDecision != "allowed")] | length' <<<"$object_simulation")"
+            if [ "$object_count" != "2" ] || [ "$object_denied" != "0" ]; then
+              jq -r '.EvaluationResults[] | select(.EvalDecision != "allowed") | [.EvalActionName,.EvalDecision] | @tsv' <<<"$object_simulation" >&2
+              echo "IAM policy simulation denied a required S3 object action" >&2
+              simulation=denied
+            else
+              echo "IAM policy simulation allowed s3:GetObject and s3:PutObject"
+              simulation=allowed
+            fi
+          else
+            echo "::warning::IAM policy simulation was unavailable; no write permission is proven."
+            echo "IAM simulation: INCOMPLETE (see runner error output)" >> "$GITHUB_STEP_SUMMARY"
+            simulation=incomplete
+          fi
+
+          if [ "$simulation" = "denied" ]; then
+            echo "IAM policy simulation denied a required S3 object action" >&2
+            exit 1
+          fi
+
+          {
+            echo "### AWS read-only preflight"
+            echo "- GitHub OIDC role assumption: passed"
+            if [ "$simulation" = "allowed" ]; then
+              echo "- Simulated GetObject/PutObject policy: allowed"
+            else
+              echo "- Simulated GetObject/PutObject policy: inconclusive"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  preflight_central:
+    name: Read-only Sonatype and Maven preflight
+    if: ${{ inputs.preflight_central || inputs.publish_maven_central }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    environment: maven-central
+    steps:
+      - name: Set up Java and Maven
+        uses: actions/setup-java@v5
         with:
-          name: TotalCross-${{ steps.release-version.outputs.version }}-release-assets
-          if-no-files-found: error
-          path: |
-            release-assets/jars/totalcross-sdk-${{ steps.release-version.outputs.version }}.jar
-            release-assets/jars/totalcross-sdk-${{ steps.release-version.outputs.version }}-sources.jar
-            release-assets/jars/totalcross-sdk-${{ steps.release-version.outputs.version }}-javadoc.jar
-            release-assets/maven-central/totalcross-sdk-${{ steps.release-version.outputs.version }}-maven-central.zip
-            release-assets/maven-central/central-bundle-manifest.json
-            CHANGELOG-${{ steps.release-version.outputs.tag }}.md
+          distribution: temurin
+          java-version: '17'
 
-      - name: Publish Maven Central bundle
-        id: central-publication
-        if: ${{ env.DRY_RUN != 'true' && env.PUBLISH_MAVEN_CENTRAL == 'true' }}
+      - name: Check Portal token and com.totalcross namespace visibility
         shell: bash
         env:
           MAVEN_CENTRAL_USERNAME: ${{ secrets.JRELEASER_MAVENCENTRAL_USERNAME }}
           MAVEN_CENTRAL_PASSWORD: ${{ secrets.JRELEASER_MAVENCENTRAL_PASSWORD }}
         run: |
           set -euo pipefail
-
           if [ -z "$MAVEN_CENTRAL_USERNAME" ] || [ -z "$MAVEN_CENTRAL_PASSWORD" ]; then
-            echo "MAVEN_CENTRAL_USERNAME and MAVEN_CENTRAL_PASSWORD must be configured" >&2
+            echo "Sonatype Portal user-token credentials are unavailable" >&2
             exit 1
           fi
 
-          version="${{ steps.release-version.outputs.version }}"
-          bundle="release-assets/maven-central/totalcross-sdk-${version}-maven-central.zip"
-          auth="$(printf '%s:%s' "$MAVEN_CENTRAL_USERNAME" "$MAVEN_CENTRAL_PASSWORD" | base64 | tr -d '\n')"
+          token="$(printf '%s:%s' "$MAVEN_CENTRAL_USERNAME" "$MAVEN_CENTRAL_PASSWORD" | base64 | tr -d '\n')"
           api="https://central.sonatype.com/api/v1/publisher"
-
-          deployment_id="$(
-            curl \
-              --fail-with-body \
-              --show-error \
-              --silent \
-              --request POST \
-              --header "Authorization: Bearer ${auth}" \
-              --form "bundle=@${bundle};type=application/octet-stream" \
-              "${api}/upload?name=totalcross-sdk-${version}&publishingType=USER_MANAGED"
-          )"
-          deployment_id="$(printf '%s' "$deployment_id" | tr -d '[:space:]')"
-          if [ -z "$deployment_id" ]; then
-            echo "Maven Central did not return a deployment id" >&2
+          code="$(curl --silent --show-error --output "$RUNNER_TEMP/central-deployments.json" --write-out '%{http_code}' \
+            --header "Authorization: Bearer ${token}" \
+            --get --data-urlencode 'namespace=com.totalcross' --data-urlencode 'page=0' --data-urlencode 'size=1' \
+            "${api}/deployments")"
+          if [ "$code" != "200" ]; then
+            echo "Sonatype read-only namespace query failed with HTTP ${code}; token or namespace visibility is not verified" >&2
             exit 1
           fi
-          echo "deployment_id=${deployment_id}" >> "$GITHUB_OUTPUT"
+          jq -e '(.deployments | type == "array") and (.pageCount | type == "number")' \
+            "$RUNNER_TEMP/central-deployments.json" >/dev/null
 
-          wait_for_state() {
-            local target="$1"
-            local response state
+          code="$(curl --silent --show-error --output "$RUNNER_TEMP/central-published.json" --write-out '%{http_code}' \
+            --header "Authorization: Bearer ${token}" \
+            --get --data-urlencode 'namespace=com.totalcross' \
+            --data-urlencode 'name=totalcross-sdk' --data-urlencode 'version=7.2.2' \
+            "${api}/published")"
+          if [ "$code" != "200" ] || ! jq -e '.published == true' "$RUNNER_TEMP/central-published.json" >/dev/null; then
+            echo "Sonatype did not confirm the existing 7.2.2 coordinate; namespace authorization is inconclusive" >&2
+            exit 1
+          fi
+          echo "Portal token and read access for the existing com.totalcross namespace passed."
 
-            for _ in $(seq 1 120); do
-              response="$(
-                curl \
-                  --fail-with-body \
-                  --show-error \
-                  --silent \
-                  --request POST \
-                  --header "Authorization: Bearer ${auth}" \
-                  "${api}/status?id=${deployment_id}"
-              )"
-              state="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["deploymentState"])' <<<"$response")"
-              echo "Maven Central deployment state: ${state}"
+      - name: Resolve the existing release through an isolated Maven repository
+        shell: bash
+        run: |
+          set -euo pipefail
+          repository="$RUNNER_TEMP/maven-central-preflight"
+          mvn -B -ntp -Dmaven.repo.local="$repository" \
+            org.apache.maven.plugins:maven-dependency-plugin:3.6.1:get \
+            -Dartifact=com.totalcross:totalcross-sdk:7.2.2 \
+            -Dtransitive=false
+          test -s "$repository/com/totalcross/totalcross-sdk/7.2.2/totalcross-sdk-7.2.2.jar"
+          echo "Maven Central resolved com.totalcross:totalcross-sdk:7.2.2 into an isolated cache."
 
-              if [ "$state" = "$target" ]; then
+  authorize:
+    name: Require explicit production authorization
+    if: ${{ !inputs.dry_run && (inputs.publish_s3 || inputs.publish_github_release || inputs.publish_maven_central || inputs.publish_legacy_maven) }}
+    needs: prepare
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout release authorization checks
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Verify exact tag and typed authorization
+        shell: bash
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+          TAG_COMMIT: ${{ needs.prepare.outputs.tag_commit }}
+          SOURCE_COMMIT: ${{ needs.prepare.outputs.source_commit }}
+          INPUT_AUTHORIZATION: ${{ inputs.authorization }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          PUBLISH_S3: ${{ inputs.publish_s3 }}
+          PUBLISH_GITHUB_RELEASE: ${{ inputs.publish_github_release }}
+          PUBLISH_MAVEN_CENTRAL: ${{ inputs.publish_maven_central }}
+          PUBLISH_LEGACY_MAVEN: ${{ inputs.publish_legacy_maven }}
+        run: |
+          set -euo pipefail
+          args=(
+            --ref-type "$GITHUB_REF_TYPE"
+            --ref-name "$GITHUB_REF_NAME"
+            --tag "$TAG"
+            --tag-commit "$TAG_COMMIT"
+            --source-commit "$SOURCE_COMMIT"
+            --authorization "$INPUT_AUTHORIZATION"
+          )
+          [[ "$DRY_RUN" == "true" ]] && args+=(--dry-run)
+          [[ "$PUBLISH_S3" == "true" ]] && args+=(--channel s3)
+          [[ "$PUBLISH_GITHUB_RELEASE" == "true" ]] && args+=(--channel github-release)
+          [[ "$PUBLISH_MAVEN_CENTRAL" == "true" ]] && args+=(--channel maven-central)
+          [[ "$PUBLISH_LEGACY_MAVEN" == "true" ]] && args+=(--channel legacy-maven)
+          python3 scripts/release_publication.py authorize "${args[@]}"
+
+  publish_s3:
+    name: Publish S3 distribution
+    if: ${{ !inputs.dry_run && inputs.publish_s3 }}
+    needs: [prepare, authorize, preflight_aws]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    env:
+      AWS_REGION: us-east-1
+      AWS_RELEASE_ROLE_ARN: arn:aws:iam::801206326054:role/github-action-release
+      S3_BUCKET: ${{ secrets.S3_BUCKET }}
+    steps:
+      - name: Checkout release helpers
+        uses: actions/checkout@v6
+
+      - name: Download prepared release assets
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.prepare.outputs.artifact_name }}
+          path: release-assets
+
+      - name: Assume the release role through GitHub OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ env.AWS_RELEASE_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Reconcile immutable S3 objects and verify public ZIP bytes
+        shell: bash
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          SOURCE_COMMIT: ${{ needs.prepare.outputs.source_commit }}
+        run: |
+          set -euo pipefail
+          if [ -z "$S3_BUCKET" ]; then
+            echo "S3_BUCKET is not configured" >&2
+            exit 1
+          fi
+
+          version_prefix="${VERSION%.*}"
+          zip_name="TotalCross-${VERSION}.zip"
+          manifest_name="release-manifest.json"
+          sidecar_name="${zip_name}.sha256"
+          manifest_sidecar="${manifest_name}.sha256"
+          local_zip="release-assets/${zip_name}"
+          expected_zip_sha="$(jq -r --arg name "$zip_name" '.assets[$name].sha256' "release-assets/${manifest_name}")"
+          if [ "$expected_zip_sha" = "null" ] || [ -z "$expected_zip_sha" ]; then
+            echo "Release manifest does not contain the SDK ZIP checksum" >&2
+            exit 1
+          fi
+
+          reconcile_object() {
+            local file="$1" key="$2" expected="$3" error_file="$RUNNER_TEMP/s3-put.err"
+            local remote_file="$RUNNER_TEMP/s3-existing-object" rc remote_sha attempt action
+            for attempt in 1 2 3; do
+              if aws s3api put-object \
+                  --bucket "$S3_BUCKET" \
+                  --key "$key" \
+                  --body "$file" \
+                  --if-none-match '*' \
+                  --metadata "sha256=${expected},source-commit=${SOURCE_COMMIT}" \
+                  >/dev/null 2>"$error_file"; then
+                echo "Uploaded missing S3 object: ${key}"
                 return 0
+              else
+                rc=$?
               fi
-              if [ "$state" = "FAILED" ]; then
-                python3 -m json.tool <<<"$response" >&2
+
+              if grep -Eq 'PreconditionFailed|412' "$error_file"; then
+                aws s3 cp "s3://${S3_BUCKET}/${key}" "$remote_file" --only-show-errors
+                remote_sha="$(shasum -a 256 "$remote_file" | awk '{print $1}')"
+                rm -f "$remote_file"
+                action="$(python3 scripts/release_publication.py s3-put-action \
+                  --status 412 --expected-sha256 "$expected" --existing-sha256 "$remote_sha")"
+                if [ "$action" = "skip" ]; then
+                  echo "S3 object already matches: ${key}"
+                  return 0
+                fi
+                echo "Unexpected existing-object decision: ${action}" >&2
                 return 1
               fi
-              sleep 5
-            done
 
-            echo "Timed out waiting for Maven Central deployment state ${target}" >&2
+              if grep -Eq 'ConditionalRequestConflict|409' "$error_file" && [ "$attempt" -lt 3 ]; then
+                continue
+              fi
+              sed -E 's/(Authorization:|X-Amz-Security-Token:).*/\1 [redacted]/' "$error_file" >&2
+              return "$rc"
+            done
+            echo "S3 conditional PUT kept conflicting for ${key}" >&2
             return 1
           }
 
-          wait_for_state VALIDATED
+          zip_key="${version_prefix}/${zip_name}"
+          reconcile_object "$local_zip" "$zip_key" "$expected_zip_sha"
+          reconcile_object "release-assets/${sidecar_name}" "${version_prefix}/${sidecar_name}" \
+            "$(shasum -a 256 "release-assets/${sidecar_name}" | awk '{print $1}')"
+          reconcile_object "release-assets/${manifest_name}" "${version_prefix}/${manifest_name}" \
+            "$(shasum -a 256 "release-assets/${manifest_name}" | awk '{print $1}')"
+          reconcile_object "release-assets/${manifest_sidecar}" "${version_prefix}/${manifest_sidecar}" \
+            "$(shasum -a 256 "release-assets/${manifest_sidecar}" | awk '{print $1}')"
 
-          curl \
-            --fail-with-body \
-            --show-error \
-            --silent \
-            --request POST \
-            --header "Authorization: Bearer ${auth}" \
-            "${api}/deployment/${deployment_id}" \
-            >/dev/null
+          public_zip="${RUNNER_TEMP}/${zip_name}"
+          curl --fail --location --silent --show-error \
+            "https://${S3_BUCKET}.s3.amazonaws.com/${zip_key}" --output "$public_zip"
+          python3 scripts/release_publication.py verify-file \
+            --path "$public_zip" --sha256 "$expected_zip_sha"
 
-          wait_for_state PUBLISHED
+  publish_github_release:
+    name: Create or resume GitHub Release
+    if: ${{ !inputs.dry_run && inputs.publish_github_release }}
+    needs: [prepare, authorize]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Checkout release helpers
+        uses: actions/checkout@v6
 
-      - name: Upload jars to legacy Artifactory
-        if: ${{ env.DRY_RUN != 'true' && env.PUBLISH_MAVEN == 'true' }}
+      - name: Download prepared release assets
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.prepare.outputs.artifact_name }}
+          path: release-assets
+
+      - name: Create or reconcile release assets without overwriting
         shell: bash
         env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          notes="release-assets/RELEASE-NOTES-${TAG}.md"
+          release_json="$RUNNER_TEMP/github-release.json"
+          error_file="$RUNNER_TEMP/github-release.err"
+
+          if gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}" > "$release_json" 2>"$error_file"; then
+            :
+          elif grep -q 'HTTP 404' "$error_file"; then
+            gh release create "$TAG" \
+              --verify-tag \
+              --title "Release ${TAG}" \
+              --notes-file "$notes"
+            gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}" > "$release_json"
+          else
+            sed -E 's/(token|authorization)[^ ]*/[redacted]/Ig' "$error_file" >&2
+            exit 1
+          fi
+
+          python3 scripts/release_publication.py validate-github-release \
+            --json "$release_json" --tag "$TAG" --notes "$notes"
+
+          asset_dir="$RUNNER_TEMP/gh-release-assets"
+          mkdir -p "$asset_dir"
+          while IFS= read -r -d '' file; do
+            name="${file##*/}"
+            if jq -e --arg name "$name" 'any(.assets[]; .name == $name)' "$release_json" >/dev/null; then
+              rm -f "$asset_dir/$name"
+              gh release download "$TAG" --pattern "$name" --dir "$asset_dir" >/dev/null
+              expected="$(shasum -a 256 "$file" | awk '{print $1}')"
+              python3 scripts/release_publication.py verify-file --path "$asset_dir/$name" --sha256 "$expected"
+            else
+              gh release upload "$TAG" "$file"
+            fi
+          done < <(find release-assets -maxdepth 1 -type f -print0 | sort -z)
+
+          gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}" > "$release_json"
+          while IFS= read -r -d '' file; do
+            name="${file##*/}"
+            if ! jq -e --arg name "$name" 'any(.assets[]; .name == $name)' "$release_json" >/dev/null; then
+              echo "GitHub Release is missing expected asset ${name}" >&2
+              exit 1
+            fi
+            rm -f "$asset_dir/$name"
+            gh release download "$TAG" --pattern "$name" --dir "$asset_dir" >/dev/null
+            expected="$(shasum -a 256 "$file" | awk '{print $1}')"
+            python3 scripts/release_publication.py verify-file --path "$asset_dir/$name" --sha256 "$expected"
+          done < <(find release-assets -maxdepth 1 -type f -print0 | sort -z)
+
+  publish_maven_central:
+    name: Publish or resume Maven Central deployment
+    if: ${{ !inputs.dry_run && inputs.publish_maven_central }}
+    needs: [prepare, authorize, preflight_central]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+    environment: maven-central
+    steps:
+      - name: Checkout release helpers
+        uses: actions/checkout@v6
+
+      - name: Download prepared release assets
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.prepare.outputs.artifact_name }}
+          path: release-assets
+
+      - name: Set up Java and Maven
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Reconcile the exact Portal deployment and verify Central resolution
+        shell: bash
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          SOURCE_COMMIT: ${{ needs.prepare.outputs.source_commit }}
+          SOURCE_TREE: ${{ needs.prepare.outputs.source_tree }}
+          MAVEN_CENTRAL_USERNAME: ${{ secrets.JRELEASER_MAVENCENTRAL_USERNAME }}
+          MAVEN_CENTRAL_PASSWORD: ${{ secrets.JRELEASER_MAVENCENTRAL_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "$MAVEN_CENTRAL_USERNAME" ] || [ -z "$MAVEN_CENTRAL_PASSWORD" ]; then
+            echo "Sonatype Portal user-token credentials are unavailable" >&2
+            exit 1
+          fi
+
+          bundle="release-assets/totalcross-sdk-${VERSION}-maven-central.zip"
+          release_manifest="release-assets/release-manifest.json"
+          jq -e --arg commit "$SOURCE_COMMIT" --arg tree "$SOURCE_TREE" \
+            '.source.commit == $commit and .source.tree == $tree' "$release_manifest" >/dev/null
+          bundle_sha="$(shasum -a 256 "$bundle" | awk '{print $1}')"
+          deployment_name="totalcross-sdk-${VERSION}-sha256-${bundle_sha}"
+          api="https://central.sonatype.com/api/v1/publisher"
+          token="$(printf '%s:%s' "$MAVEN_CENTRAL_USERNAME" "$MAVEN_CENTRAL_PASSWORD" | base64 | tr -d '\n')"
+
+          fetch_deployments() {
+            local filter_name="$1" page=0 page_count=1 code body
+            local output="$RUNNER_TEMP/deployments-$filter_name.jsonl"
+            : > "$output"
+            while [ "$page" -lt "$page_count" ]; do
+              body="$RUNNER_TEMP/deployments-page.json"
+              if [ "$filter_name" = "all" ]; then
+                code="$(curl --silent --show-error --output "$body" --write-out '%{http_code}' \
+                  --header "Authorization: Bearer ${token}" --get \
+                  --data-urlencode 'namespace=com.totalcross' --data-urlencode "page=${page}" \
+                  --data-urlencode 'size=100' --data-urlencode 'sortField=createTimestamp' \
+                  --data-urlencode 'sortDirection=desc' "${api}/deployments")"
+              else
+                code="$(curl --silent --show-error --output "$body" --write-out '%{http_code}' \
+                  --header "Authorization: Bearer ${token}" --get \
+                  --data-urlencode 'namespace=com.totalcross' --data-urlencode "deploymentName=${deployment_name}" \
+                  --data-urlencode "page=${page}" --data-urlencode 'size=100' \
+                  --data-urlencode 'sortField=deploymentName' --data-urlencode 'sortDirection=asc' \
+                  "${api}/deployments")"
+              fi
+              if [ "$code" != "200" ]; then
+                echo "Sonatype deployment listing failed with HTTP ${code}" >&2
+                return 1
+              fi
+              jq -c '.deployments[]?' "$body" >> "$output"
+              page_count="$(jq -r '.pageCount // 0' "$body")"
+              page=$((page + 1))
+              if [ "$page" -gt 1000 ]; then
+                echo "Sonatype deployment listing exceeded the safe pagination limit" >&2
+                return 1
+              fi
+            done
+            printf '%s\n' "$output"
+          }
+
+          named_file="$(fetch_deployments named)"
+          exact_deployment="$(python3 scripts/release_publication.py select-deployment \
+            --expected-name "$deployment_name" --input "$named_file")"
+          deployment_id=""
+          if [ -n "$exact_deployment" ]; then
+            deployment_id="$(jq -r '.deploymentId' <<<"$exact_deployment")"
+          else
+            published_code="$(curl --silent --show-error --output "$RUNNER_TEMP/component-published.json" --write-out '%{http_code}' \
+              --header "Authorization: Bearer ${token}" --get \
+              --data-urlencode 'namespace=com.totalcross' --data-urlencode 'name=totalcross-sdk' \
+              --data-urlencode "version=${VERSION}" "${api}/published")"
+            if [ "$published_code" != "200" ]; then
+              echo "Sonatype published-component query failed with HTTP ${published_code}" >&2
+              exit 1
+            fi
+            component_state="$(python3 scripts/release_publication.py central-published \
+              --json "$RUNNER_TEMP/component-published.json")"
+            if [ "$component_state" = "published" ]; then
+              echo "The Maven coordinate is already published; verifying immutable public files."
+            elif [ "$component_state" = "not-published" ]; then
+              all_file="$(fetch_deployments all)"
+              coordinate="pkg:maven/com.totalcross/totalcross-sdk@${VERSION}"
+              conflicts_file="$RUNNER_TEMP/central-conflicts.jsonl"
+              python3 scripts/release_publication.py central-conflicts \
+                --input "$all_file" --coordinate "$coordinate" --version "$VERSION" \
+                --expected-name "$deployment_name" > "$conflicts_file"
+              if [ -s "$conflicts_file" ]; then
+                jq -r '[.deploymentName,.deploymentState] | @tsv' "$conflicts_file" >&2
+                echo "A different Portal deployment already owns this immutable Maven coordinate" >&2
+                exit 1
+              fi
+
+              # Allow list indexing to catch an upload that succeeded just before
+              # a previous runner lost its response.
+              for attempt in $(seq 1 6); do
+                sleep 5
+                named_file="$(fetch_deployments named)"
+                exact_deployment="$(python3 scripts/release_publication.py select-deployment \
+                  --expected-name "$deployment_name" --input "$named_file")"
+                if [ -n "$exact_deployment" ]; then
+                  deployment_id="$(jq -r '.deploymentId' <<<"$exact_deployment")"
+                  break
+                fi
+              done
+
+              if [ -z "$deployment_id" ]; then
+                upload_code="$(curl --silent --show-error --output "$RUNNER_TEMP/central-upload-id.txt" --write-out '%{http_code}' \
+                  --header "Authorization: Bearer ${token}" \
+                  --form "bundle=@${bundle};type=application/octet-stream" \
+                  "${api}/upload?name=${deployment_name}&publishingType=USER_MANAGED")"
+                if [ "$upload_code" != "201" ]; then
+                  echo "Sonatype bundle upload failed with HTTP ${upload_code}" >&2
+                  exit 1
+                fi
+                deployment_id="$(tr -d '[:space:]' < "$RUNNER_TEMP/central-upload-id.txt")"
+                if ! [[ "$deployment_id" =~ ^[0-9a-fA-F-]{36}$ ]]; then
+                  echo "Sonatype returned an invalid deployment identifier" >&2
+                  exit 1
+                fi
+              fi
+            fi
+          fi
+
+          extract_bundle() {
+            local target="$RUNNER_TEMP/central-bundle"
+            rm -rf "$target"
+            mkdir -p "$target"
+            unzip -q "$bundle" -d "$target"
+            printf '%s\n' "$target/repository/com/totalcross/totalcross-sdk/${VERSION}"
+          }
+
+          verify_public_central() {
+            local version_dir="$1" base="$2" local_file item expected actual code attempt
+            local pending=() next_pending=()
+            while IFS= read -r local_file; do
+              pending+=("$local_file")
+            done < <(find "$version_dir" -maxdepth 1 -type f -print | sort)
+            if [ "${#pending[@]}" -ne 24 ]; then
+              echo "Prepared Maven bundle does not contain the expected 24 signed files" >&2
+              return 1
+            fi
+
+            for attempt in $(seq 1 60); do
+              next_pending=()
+              for local_file in "${pending[@]}"; do
+                item="${local_file##*/}"
+                code="$(curl --silent --show-error --location \
+                  --output "$RUNNER_TEMP/central-public-file" --write-out '%{http_code}' \
+                  "${base}/${item}")" || code=000
+                if [ "$code" = "200" ]; then
+                  expected="$(shasum -a 256 "$local_file" | awk '{print $1}')"
+                  actual="$(shasum -a 256 "$RUNNER_TEMP/central-public-file" | awk '{print $1}')"
+                  if [ "$actual" != "$expected" ]; then
+                    echo "Published Maven Central file differs from the signed bundle: ${item}" >&2
+                    return 1
+                  fi
+                elif [[ "$code" =~ ^(404|429|500|502|503|504|000)$ ]]; then
+                  next_pending+=("$local_file")
+                else
+                  echo "Maven Central file check failed for ${item} with HTTP ${code}" >&2
+                  return 1
+                fi
+              done
+              pending=("${next_pending[@]}")
+              if [ "${#pending[@]}" -eq 0 ]; then
+                break
+              fi
+              sleep 10
+            done
+            if [ "${#pending[@]}" -gt 0 ]; then
+              echo "Maven Central did not expose every signed bundle file after publication" >&2
+              printf 'missing: %s\n' "${pending[@]##*/}" >&2
+              return 1
+            fi
+
+            local maven_repo="$RUNNER_TEMP/maven-central-release-resolution"
+            mvn -B -ntp -Dmaven.repo.local="$maven_repo" \
+              org.apache.maven.plugins:maven-dependency-plugin:3.6.1:get \
+              -Dartifact="com.totalcross:totalcross-sdk:${VERSION}" \
+              -Dtransitive=false
+            python3 scripts/release_publication.py verify-file \
+              --path "$maven_repo/com/totalcross/totalcross-sdk/${VERSION}/totalcross-sdk-${VERSION}.jar" \
+              --sha256 "$(shasum -a 256 "${version_dir}/totalcross-sdk-${VERSION}.jar" | awk '{print $1}')"
+          }
+
+          version_dir="$(extract_bundle)"
+          central_base="https://repo1.maven.org/maven2/com/totalcross/totalcross-sdk/${VERSION}"
+          if [ -z "$deployment_id" ]; then
+            verify_public_central "$version_dir" "$central_base"
+            exit 0
+          fi
+
+          publish_requested=false
+          final_state=""
+          for attempt in $(seq 1 120); do
+            status_code="$(curl --silent --show-error --output "$RUNNER_TEMP/central-status.json" --write-out '%{http_code}' \
+              --request POST --header "Authorization: Bearer ${token}" \
+              "${api}/status?id=${deployment_id}")"
+            if [ "$status_code" != "200" ]; then
+              echo "Sonatype status query failed with HTTP ${status_code}" >&2
+              exit 1
+            fi
+            state="$(jq -r '.deploymentState // empty' "$RUNNER_TEMP/central-status.json")"
+            state_name="$(jq -r '.deploymentName // empty' "$RUNNER_TEMP/central-status.json")"
+            if [ "$state_name" != "$deployment_name" ]; then
+              echo "Sonatype deployment name does not match the exact bundle identity" >&2
+              exit 1
+            fi
+            state_action="$(python3 scripts/release_publication.py central-action \
+              --state "$state" --authorized)"
+            case "$state_action" in
+              verify-published)
+                final_state=PUBLISHED
+                break
+                ;;
+              publish)
+                if [ "$publish_requested" = "false" ]; then
+                  publish_code="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
+                    --request POST --header "Authorization: Bearer ${token}" \
+                    "${api}/deployment/${deployment_id}")"
+                  if [ "$publish_code" != "204" ]; then
+                    echo "Sonatype publish request failed with HTTP ${publish_code}" >&2
+                    exit 1
+                  fi
+                  publish_requested=true
+                fi
+                ;;
+              poll)
+                ;;
+              *)
+                echo "Sonatype deployment state cannot be safely resumed: ${state_action}" >&2
+                exit 1
+                ;;
+            esac
+            sleep 5
+          done
+          if [ "$final_state" != "PUBLISHED" ]; then
+            echo "Timed out waiting for Sonatype deployment publication; retry reuses the same deployment name" >&2
+            exit 1
+          fi
+
+          verify_public_central "$version_dir" "$central_base"
+
+  publish_legacy_maven:
+    name: Publish or resume legacy Artifactory artifacts
+    if: ${{ !inputs.dry_run && inputs.publish_legacy_maven }}
+    needs: [prepare, authorize]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
+    environment: maven-central
+    steps:
+      - name: Checkout release helpers
+        uses: actions/checkout@v6
+
+      - name: Download prepared release assets
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.prepare.outputs.artifact_name }}
+          path: release-assets
+
+      - name: Reconcile immutable JFrog objects
+        shell: bash
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
           JFROG_USER: ${{ secrets.JFROG_USER }}
           JFROG_PASSWORD: ${{ secrets.JFROG_PASSWORD }}
         run: |
           set -euo pipefail
-
-          version="${{ steps.release-version.outputs.version }}"
-          artifactory_url="https://maven.totalcross.com/artifactory"
-          repository="repo1-release"
-          group_path="com/totalcross"
-          artifact_id="totalcross-sdk"
-          artifact_base_url="${artifactory_url}/${repository}/${group_path}/${artifact_id}/${version}"
-          staged_dir="release-assets/maven-central/repository/com/totalcross/${artifact_id}/${version}"
-          main_jar="${staged_dir}/${artifact_id}-${version}.jar"
-          javadoc_jar="${staged_dir}/${artifact_id}-${version}-javadoc.jar"
-          sources_jar="${staged_dir}/${artifact_id}-${version}-sources.jar"
-          pom_file="${staged_dir}/${artifact_id}-${version}.pom"
-
           if [ -z "$JFROG_USER" ] || [ -z "$JFROG_PASSWORD" ]; then
-            echo "JFROG_USER and JFROG_PASSWORD secrets must be configured" >&2
+            echo "Legacy Artifactory credentials are unavailable" >&2
             exit 1
           fi
-
-          for artifact in "$pom_file" "$main_jar" "$javadoc_jar" "$sources_jar"; do
-            if [ ! -f "$artifact" ]; then
-              echo "Could not find staged Artifactory artifact: $artifact" >&2
+          base="https://maven.totalcross.com/artifactory/repo1-release/com/totalcross/totalcross-sdk/${VERSION}"
+          names=("totalcross-sdk-${VERSION}.pom" "totalcross-sdk-${VERSION}.jar" \
+            "totalcross-sdk-${VERSION}-sources.jar" "totalcross-sdk-${VERSION}-javadoc.jar")
+          for name in "${names[@]}"; do
+            file="release-assets/${name}"
+            code="$(curl --silent --show-error --output "$RUNNER_TEMP/jfrog-existing" --write-out '%{http_code}' \
+              --user "${JFROG_USER}:${JFROG_PASSWORD}" "${base}/${name}")"
+            if [ "$code" = "200" ]; then
+              expected="$(shasum -a 256 "$file" | awk '{print $1}')"
+              python3 scripts/release_publication.py verify-file --path "$RUNNER_TEMP/jfrog-existing" --sha256 "$expected"
+              echo "Legacy Artifactory object already matches: ${name}"
+            elif [ "$code" = "404" ]; then
+              put_code="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
+                --user "${JFROG_USER}:${JFROG_PASSWORD}" --upload-file "$file" "${base}/${name}")"
+              case "$put_code" in
+                200|201|204) echo "Uploaded missing Artifactory object: ${name}" ;;
+                *) echo "Artifactory upload failed for ${name} with HTTP ${put_code}" >&2; exit 1 ;;
+              esac
+            else
+              echo "Artifactory read check failed for ${name} with HTTP ${code}" >&2
               exit 1
             fi
           done
-
-          upload_artifact() {
-            local file="$1"
-            local name="$2"
-
-            curl \
-              --fail \
-              --show-error \
-              --silent \
-              --user "${JFROG_USER}:${JFROG_PASSWORD}" \
-              --upload-file "$file" \
-              "${artifact_base_url}/${name}"
-          }
-
-          upload_artifact "$pom_file" "${artifact_id}-${version}.pom"
-          upload_artifact "$main_jar" "${artifact_id}-${version}.jar"
-          upload_artifact "$javadoc_jar" "${artifact_id}-${version}-javadoc.jar"
-          upload_artifact "$sources_jar" "${artifact_id}-${version}-sources.jar"
-
-      - name: Configure AWS credentials
-        if: ${{ env.DRY_RUN != 'true' }}
-        uses: aws-actions/configure-aws-credentials@v4
-        with:
-          role-to-assume: arn:aws:iam::801206326054:role/github-action-release
-          aws-region: us-east-1
-
-      - name: Upload release zip to S3
-        if: ${{ env.DRY_RUN != 'true' }}
-        shell: bash
-        run: |
-          version="${{ steps.release-version.outputs.version }}"
-          zip_asset="release-assets/TotalCross-${version}.zip"
-          version_prefix="$(echo "$version" | awk -F. '{ print $1 "." $2 }')"
-          s3_uri="s3://totalcross-release/${version_prefix}/TotalCross-${version}.zip"
-
-          if [ ! -f "$zip_asset" ]; then
-            echo "Could not find release zip: $zip_asset" >&2
-            exit 1
-          fi
-
-          aws s3 cp "$zip_asset" "$s3_uri"
-
-
-      - name: Create Release
-        if: ${{ env.DRY_RUN != 'true' }}
-        shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          tag="${{ steps.release-version.outputs.tag }}"
-          version="${{ steps.release-version.outputs.version }}"
-          notes="CHANGELOG-${tag}.md"
-          zip_asset="release-assets/TotalCross-${version}.zip"
-
-          gh release create "$tag" \
-            --verify-tag \
-            --title "Release ${tag}" \
-            --notes-file "$notes" \
-            "$zip_asset" \
-            release-assets/jars/*.jar
-
-      - name: Verify public release artifacts
-        if: ${{ env.DRY_RUN != 'true' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          version="${{ steps.release-version.outputs.version }}"
-          version_prefix="$(echo "$version" | awk -F. '{ print $1 "." $2 }')"
-          s3_url="https://totalcross-release.s3.amazonaws.com/${version_prefix}/TotalCross-${version}.zip"
-          artifactory_base_url="https://maven.totalcross.com/artifactory/repo1-release/com/totalcross/totalcross-sdk/${version}"
-
-          verify_public_url() {
-            local url="$1"
-
-            curl \
-              --fail \
-              --head \
-              --location \
-              --show-error \
-              --silent \
-              "$url" \
-              > /dev/null
-          }
-
-          verify_public_url "$s3_url"
-          if [ "$PUBLISH_MAVEN" = "true" ]; then
-            verify_public_url "${artifactory_base_url}/totalcross-sdk-${version}.pom"
-            verify_public_url "${artifactory_base_url}/totalcross-sdk-${version}.jar"
-            verify_public_url "${artifactory_base_url}/totalcross-sdk-${version}-javadoc.jar"
-            verify_public_url "${artifactory_base_url}/totalcross-sdk-${version}-sources.jar"
-          fi
