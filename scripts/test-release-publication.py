@@ -12,12 +12,15 @@ import unittest
 from release_publication import (
     authorization_text,
     central_component_is_published,
+    central_bundle_version_dir,
     central_coordinate_conflicts,
     central_state_action,
     existing_asset_action,
     select_exact_deployment,
     s3_put_action,
     sha256_file,
+    s3_release_object_names,
+    s3_versioned_manifest_sidecar,
     validate_github_release_snapshot,
     validate_publication_authorization,
     validate_source_attributes,
@@ -101,6 +104,59 @@ class ReleasePublicationTests(unittest.TestCase):
         for status in ("403", "404", "500", "000"):
             with self.subTest(status=status), self.assertRaisesRegex(ValueError, "refusing"):
                 s3_put_action(status, digest)
+
+    def test_s3_release_keys_are_patch_specific_under_major_minor_prefix(self):
+        expected = {
+            "zip_name": "TotalCross-7.3.0.zip",
+            "zip_key": "7.3/TotalCross-7.3.0.zip",
+            "zip_sidecar_name": "TotalCross-7.3.0.zip.sha256",
+            "zip_sidecar_key": "7.3/TotalCross-7.3.0.zip.sha256",
+            "manifest_name": "TotalCross-7.3.0-manifest.json",
+            "manifest_key": "7.3/TotalCross-7.3.0-manifest.json",
+            "manifest_sidecar_name": "TotalCross-7.3.0-manifest.json.sha256",
+            "manifest_sidecar_key": "7.3/TotalCross-7.3.0-manifest.json.sha256",
+        }
+        self.assertEqual(s3_release_object_names("7.3.0"), expected)
+        next_patch = s3_release_object_names("7.3.1")
+        self.assertTrue(
+            all(
+                next_patch[key].startswith("7.3/")
+                for key in ("zip_key", "zip_sidecar_key", "manifest_key", "manifest_sidecar_key")
+            )
+        )
+        self.assertNotEqual(expected["manifest_key"], next_patch["manifest_key"])
+        with self.assertRaisesRegex(ValueError, "invalid release version"):
+            s3_release_object_names("7.3")
+
+    def test_versioned_s3_manifest_sidecar_names_the_published_manifest(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            manifest = Path(temporary) / "release-manifest.json"
+            manifest.write_bytes(b"release manifest contents")
+            sidecar = s3_versioned_manifest_sidecar(manifest, "7.3.0")
+            self.assertEqual(
+                sidecar,
+                f"{sha256_file(manifest)}  TotalCross-7.3.0-manifest.json\n",
+            )
+            self.assertNotIn("release-manifest.json", sidecar)
+
+    def test_central_bundle_layout_finds_root_and_legacy_repository_paths(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            root_layout = root / "root-layout"
+            wrapped_layout = root / "wrapped-layout"
+            root_version = root_layout / "com/totalcross/totalcross-sdk/7.3.0"
+            wrapped_version = (
+                wrapped_layout / "repository/com/totalcross/totalcross-sdk/7.3.0"
+            )
+            root_version.mkdir(parents=True)
+            wrapped_version.mkdir(parents=True)
+            self.assertEqual(central_bundle_version_dir(root_layout, "7.3.0"), root_version)
+            self.assertEqual(central_bundle_version_dir(wrapped_layout, "7.3.0"), wrapped_version)
+            (wrapped_layout / "com/totalcross/totalcross-sdk/7.3.0").mkdir(parents=True)
+            with self.assertRaisesRegex(ValueError, "ambiguous"):
+                central_bundle_version_dir(wrapped_layout, "7.3.0")
+            with self.assertRaisesRegex(ValueError, "expected signed files"):
+                central_bundle_version_dir(root / "missing", "7.3.0")
 
     def test_github_release_snapshot_requires_exact_tag_notes_and_unique_assets(self):
         release = {

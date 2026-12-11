@@ -275,6 +275,45 @@ def verify_download(path: Path, expected_sha256: str) -> None:
         )
 
 
+def s3_release_object_names(version: str) -> dict[str, str]:
+    if not VERSION_RE.fullmatch(version):
+        raise ValueError(f"invalid release version: {version!r}")
+    major_minor = ".".join(version.split(".")[:2])
+    zip_name = f"TotalCross-{version}.zip"
+    manifest_name = f"TotalCross-{version}-manifest.json"
+    return {
+        "zip_name": zip_name,
+        "zip_key": f"{major_minor}/{zip_name}",
+        "zip_sidecar_name": f"{zip_name}.sha256",
+        "zip_sidecar_key": f"{major_minor}/{zip_name}.sha256",
+        "manifest_name": manifest_name,
+        "manifest_key": f"{major_minor}/{manifest_name}",
+        "manifest_sidecar_name": f"{manifest_name}.sha256",
+        "manifest_sidecar_key": f"{major_minor}/{manifest_name}.sha256",
+    }
+
+
+def s3_versioned_manifest_sidecar(manifest_path: Path, version: str) -> str:
+    names = s3_release_object_names(version)
+    return f"{sha256_file(manifest_path)}  {names['manifest_name']}\n"
+
+
+def central_bundle_version_dir(extracted_root: Path, version: str) -> Path:
+    if not VERSION_RE.fullmatch(version):
+        raise ValueError(f"invalid release version: {version!r}")
+    coordinate_path = Path("com/totalcross/totalcross-sdk") / version
+    candidates = (
+        extracted_root / coordinate_path,
+        extracted_root / "repository" / coordinate_path,
+    )
+    existing = [path for path in candidates if path.is_dir()]
+    if len(existing) > 1:
+        raise ValueError("Maven bundle contains ambiguous repository layouts")
+    if not existing:
+        raise ValueError("Maven bundle does not contain the expected signed files")
+    return existing[0]
+
+
 def _required_payloads(version: str, tag: str) -> set[str]:
     return {
         f"TotalCross-{version}.zip",
@@ -450,6 +489,17 @@ def main() -> int:
     s3_parser.add_argument("--expected-sha256", required=True)
     s3_parser.add_argument("--existing-sha256")
 
+    s3_names_parser = subparsers.add_parser("s3-object-names")
+    s3_names_parser.add_argument("--version", required=True)
+
+    s3_sidecar_parser = subparsers.add_parser("s3-manifest-sidecar")
+    s3_sidecar_parser.add_argument("--version", required=True)
+    s3_sidecar_parser.add_argument("--manifest", type=Path, required=True)
+
+    central_dir_parser = subparsers.add_parser("central-bundle-version-dir")
+    central_dir_parser.add_argument("--root", type=Path, required=True)
+    central_dir_parser.add_argument("--version", required=True)
+
     github_release_parser = subparsers.add_parser("validate-github-release")
     github_release_parser.add_argument("--json", type=Path, required=True)
     github_release_parser.add_argument("--tag", required=True)
@@ -509,6 +559,12 @@ def main() -> int:
             print(existing_asset_action(args.existing_sha256, args.expected_sha256))
         elif args.command == "s3-put-action":
             print(s3_put_action(args.status, args.expected_sha256, args.existing_sha256))
+        elif args.command == "s3-object-names":
+            print(json.dumps(s3_release_object_names(args.version), sort_keys=True))
+        elif args.command == "s3-manifest-sidecar":
+            print(s3_versioned_manifest_sidecar(args.manifest, args.version), end="")
+        elif args.command == "central-bundle-version-dir":
+            print(central_bundle_version_dir(args.root, args.version))
         elif args.command == "validate-github-release":
             validate_github_release_snapshot(
                 json.loads(args.json.read_text(encoding="utf-8")),
