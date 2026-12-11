@@ -1,0 +1,223 @@
+# Copyright (C) 2026 Amalgam Solucoes em TI Ltda
+#
+# SPDX-License-Identifier: LGPL-2.1-only
+
+name: S3 publication probe
+
+on:
+  workflow_dispatch:
+    inputs:
+      check_public_download:
+        description: 'Verify anonymous download from the release URL'
+        type: boolean
+        default: true
+
+permissions: {}
+
+jobs:
+  probe:
+    if: github.repository == 'TotalCross/totalcross' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      id-token: write
+    env:
+      AWS_REGION: us-west-2
+      AWS_DEFAULT_REGION: us-west-2
+      AWS_MAX_ATTEMPTS: '1'
+      AWS_PAGER: ''
+      S3_BUCKET: ${{ secrets.S3_BUCKET }}
+      CHECK_PUBLIC_DOWNLOAD: ${{ inputs.check_public_download }}
+      EXPECTED_ACCOUNT: '801206326054'
+    steps:
+      - name: Assume the release role through OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::801206326054:role/github-action-release
+          aws-region: us-west-2
+
+      - name: Probe conditional write and read-back
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import ast
+          import contextlib
+          import datetime as dt
+          import hashlib
+          import json
+          import os
+          import re
+          import subprocess
+          import tempfile
+          import zipfile
+          from pathlib import Path
+          from urllib.error import HTTPError, URLError
+          from urllib.request import urlopen
+
+          env = os.environ
+          bucket = env["S3_BUCKET"]
+          region = env["AWS_REGION"]
+          account = env["EXPECTED_ACCOUNT"]
+          if bucket != "totalcross-release":
+              raise SystemExit("S3_BUCKET must be exactly totalcross-release.")
+          suffix = f"{env['GITHUB_RUN_ID']}-{env['GITHUB_RUN_ATTEMPT']}"
+          if not re.fullmatch(r"[0-9]+-[0-9]+", suffix):
+              raise SystemExit("Invalid Actions run ID or attempt.")
+          key = f"7.3/_diagnostics/{suffix}/TotalCross-probe.zip"
+          source = env["GITHUB_SHA"]
+          if not re.fullmatch(r"[0-9a-f]{40}", source):
+              raise SystemExit("Invalid Actions source commit.")
+          records = []
+
+          def record(event, **fields):
+              entry = {"event": event, **fields}
+              records.append(entry)
+              print(json.dumps(entry, sort_keys=True), flush=True)
+
+          def sha(data):
+              return hashlib.sha256(data).hexdigest()
+
+          def response_fields(headers):
+              return {
+                  name: headers.get(name)
+                  for name in (
+                      "x-amz-request-id", "x-amz-id-2",
+                      "x-amz-bucket-region", "x-amz-server-side-encryption",
+                  )
+                  if headers.get(name)
+              }
+
+          def aws_s3(event, operation, *args):
+              started = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
+              cmd = [
+                  "aws", "--debug", "--region", region, "--output", "json",
+                  "--cli-connect-timeout", "10", "--cli-read-timeout", "30",
+                  "s3api", operation, "--bucket", bucket, "--key", key,
+                  "--expected-bucket-owner", account, *map(str, args),
+              ]
+              result = subprocess.run(cmd, capture_output=True, text=True, errors="replace")
+              # Only structured response fields are logged. Raw CLI traces include signing data.
+              statuses = re.findall(r'HTTP/[\d.]+["\']\s+(\d{3})\b', result.stderr)
+              status = int(statuses[-1]) if statuses else None
+              errors = re.findall(r"An error occurred \(([A-Za-z0-9_-]+)\)", result.stderr)
+              error = errors[-1] if errors else None
+              headers = {}
+              for line in result.stderr.splitlines():
+                  if "botocore.parsers" not in line or "Response headers: " not in line:
+                      continue
+                  try:
+                      value = ast.literal_eval(line.split("Response headers: ", 1)[1])
+                  except (SyntaxError, ValueError):
+                      continue
+                  if isinstance(value, dict):
+                      headers = {str(k).lower(): v for k, v in value.items()}
+              response = response_fields(headers)
+              for field, xml_tag in (("x-amz-request-id", "RequestId"), ("x-amz-id-2", "HostId")):
+                  ids = re.findall(rf"<{xml_tag}>([A-Za-z0-9+/=_-]+)</{xml_tag}>", result.stderr)
+                  if ids:
+                      response.setdefault(field, ids[-1])
+              if error is None and result.returncode:
+                  for indicator in (
+                      "Unable to locate credentials", "ExpiredToken", "Connect timeout",
+                      "Read timeout", "Could not connect to the endpoint URL",
+                      "SSL validation failed", "Unknown options",
+                  ):
+                      if indicator in result.stderr:
+                          error = indicator
+                          break
+              record(event, started_utc=started, exit_code=result.returncode,
+                     http_status=status, aws_error=error, **response)
+              data = {}
+              if result.returncode == 0 and result.stdout.strip():
+                  data = json.loads(result.stdout)
+              return result.returncode, status, error, data
+
+          def put(event, path, digest):
+              return aws_s3(
+                  event, "put-object", "--body", path,
+                  "--content-type", "application/zip", "--if-none-match", "*",
+                  "--metadata", f"sha256={digest},source-commit={source}",
+              )
+
+          def check_public(expected, max_bytes):
+              url = f"https://{bucket}.s3.amazonaws.com/{key}"
+              try:
+                  with urlopen(url, timeout=30) as response:
+                      digest = sha(response.read(max_bytes + 1))
+                      ok = response.status == 200 and digest == expected
+                      record("public_get", status=response.status, sha256=digest, ok=ok,
+                             **response_fields(response.headers))
+                      return ok
+              except HTTPError as error:
+                  with contextlib.closing(error):
+                      record("public_get", status=error.code, ok=False,
+                             **response_fields(error.headers))
+              except (URLError, TimeoutError, OSError) as error:
+                  record("public_get", error=type(error).__name__, ok=False)
+              return False
+
+          def main():
+              identity = subprocess.run(
+                  ["aws", "sts", "get-caller-identity", "--region", region, "--output", "json"],
+                  capture_output=True, text=True,
+              )
+              if identity.returncode:
+                  record("identity", exit_code=identity.returncode)
+                  return False
+              who = json.loads(identity.stdout)
+              arn = who["Arn"]
+              expected = f"arn:aws:sts::{account}:assumed-role/github-action-release/"
+              role_ok = who["Account"] == account and arn.startswith(expected)
+              record("identity", arn=arn, account=who["Account"], ok=role_ok)
+              if not role_ok:
+                  return False
+              version = subprocess.run(["aws", "--version"], capture_output=True, text=True)
+              record("target", bucket=bucket, key=key, source_commit=source,
+                     endpoint=f"https://{bucket}.s3.{region}.amazonaws.com", region=region,
+                     cli=(version.stdout or version.stderr).strip())
+              with tempfile.TemporaryDirectory() as folder:
+                  root = Path(folder)
+                  original, different, downloaded = (
+                      root / name for name in ("original.zip", "different.zip", "downloaded.zip")
+                  )
+                  for path, body in (
+                      (original, "TotalCross S3 diagnostic probe.\n"),
+                      (different, "This replacement must be rejected.\n"),
+                  ):
+                      with zipfile.ZipFile(path, "w") as archive:
+                          archive.writestr("probe.txt", body)
+                  expected_sha = sha(original.read_bytes())
+                  record("payload", sha256=expected_sha, size=original.stat().st_size)
+                  first, _, _, _ = put("first_put", original, expected_sha)
+                  if first:
+                      return False
+                  second, status, code, _ = put("overwrite_probe", different, sha(different.read_bytes()))
+                  protected = second != 0 and (status == 412 or code == "PreconditionFailed")
+                  record("overwrite_protection", ok=protected)
+                  get, _, _, info = aws_s3("signed_get", "get-object", downloaded)
+                  actual = sha(downloaded.read_bytes()) if get == 0 and downloaded.is_file() else None
+                  metadata = info.get("Metadata", {})
+                  matches = (
+                      actual == expected_sha
+                      and info.get("ContentType") == "application/zip"
+                      and metadata.get("sha256") == expected_sha
+                      and metadata.get("source-commit") == source
+                  )
+                  record("signed_verification", ok=matches, sha256=actual,
+                         content_type=info.get("ContentType"), encryption=info.get("ServerSideEncryption"))
+                  public = True
+                  if env["CHECK_PUBLIC_DOWNLOAD"].lower() == "true":
+                      public = check_public(expected_sha, original.stat().st_size)
+                  return protected and matches and public
+
+          passed = False
+          try:
+              passed = main()
+          finally:
+              record("summary", ok=passed, key=key)
+              with open(env["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+                  summary.write("### S3 publication probe\n\n```json\n")
+                  summary.write(json.dumps(records, indent=2, sort_keys=True))
+                  summary.write("\n```\n")
+          raise SystemExit(0 if passed else 1)
+          PY
