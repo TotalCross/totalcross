@@ -401,7 +401,7 @@ jobs:
     env:
       AWS_REGION: us-west-2
       S3_BUCKET: ${{ secrets.S3_BUCKET }}
-      AWS_RELEASE_ROLE_ARN: arn:aws:iam::801206326054:role/github-action-release
+      AWS_RELEASE_ROLE_ARN: ${{ vars.AWS_RELEASE_ROLE_ARN }}
     steps:
       - name: Validate configured bucket and role identity
         shell: bash
@@ -597,7 +597,7 @@ jobs:
       id-token: write
     env:
       AWS_REGION: us-west-2
-      AWS_RELEASE_ROLE_ARN: arn:aws:iam::801206326054:role/github-action-release
+      AWS_RELEASE_ROLE_ARN: ${{ vars.AWS_RELEASE_ROLE_ARN }}
       S3_BUCKET: ${{ secrets.S3_BUCKET }}
     steps:
       - name: Checkout release helpers

@@ -27,13 +27,14 @@ jobs:
       AWS_MAX_ATTEMPTS: '1'
       AWS_PAGER: ''
       S3_BUCKET: ${{ secrets.S3_BUCKET }}
+      AWS_RELEASE_ROLE_ARN: ${{ vars.AWS_RELEASE_ROLE_ARN }}
       CHECK_PUBLIC_DOWNLOAD: ${{ inputs.check_public_download }}
       EXPECTED_ACCOUNT: '801206326054'
     steps:
       - name: Assume the release role through OIDC
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: arn:aws:iam::801206326054:role/github-action-release
+          role-to-assume: ${{ env.AWS_RELEASE_ROLE_ARN }}
           aws-region: us-west-2
 
       - name: Probe conditional write and read-back
@@ -58,6 +59,10 @@ jobs:
           bucket = env["S3_BUCKET"]
           region = env["AWS_REGION"]
           account = env["EXPECTED_ACCOUNT"]
+          role_arn = env["AWS_RELEASE_ROLE_ARN"]
+          role = re.fullmatch(rf"arn:aws:iam::{account}:role/([\w+=,.@-]+)", role_arn)
+          if role is None:
+              raise SystemExit("AWS_RELEASE_ROLE_ARN must name a role in the expected account.")
           if bucket != "totalcross-release":
               raise SystemExit("S3_BUCKET must be exactly totalcross-release.")
           suffix = f"{env['GITHUB_RUN_ID']}-{env['GITHUB_RUN_ATTEMPT']}"
@@ -166,7 +171,7 @@ jobs:
                   return False
               who = json.loads(identity.stdout)
               arn = who["Arn"]
-              expected = f"arn:aws:sts::{account}:assumed-role/github-action-release/"
+              expected = f"arn:aws:sts::{account}:assumed-role/{role.group(1)}/"
               role_ok = who["Account"] == account and arn.startswith(expected)
               record("identity", arn=arn, account=who["Account"], ok=role_ok)
               if not role_ok:
@@ -191,8 +196,8 @@ jobs:
                   first, _, _, _ = put("first_put", original, expected_sha)
                   if first:
                       return False
-                  second, status, code, _ = put("overwrite_probe", different, sha(different.read_bytes()))
-                  protected = second != 0 and (status == 412 or code == "PreconditionFailed")
+                  second, status, _, _ = put("overwrite_probe", different, sha(different.read_bytes()))
+                  protected = second != 0 and status == 412
                   record("overwrite_protection", ok=protected)
                   get, _, _, info = aws_s3("signed_get", "get-object", downloaded)
                   actual = sha(downloaded.read_bytes()) if get == 0 and downloaded.is_file() else None
