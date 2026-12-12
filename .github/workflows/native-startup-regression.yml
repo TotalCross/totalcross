@@ -19,11 +19,17 @@ on:
       - 'TotalCrossVM/CMakeLists.txt'
       - 'TotalCrossVM/src/init/posix/startup_c.h'
       - 'TotalCrossVM/src/tests/copy_resolved_path_native_test.c'
+      - 'scripts/validate-native-startup-*.py'
       - 'TotalCrossSDK/src/main/java/totalcross/ui/image/**'
       - 'TotalCrossSDK/src/main/java/totalcross/ui/ImageControl.java'
       - 'TotalCrossVM/src/nm/ui/image*'
       - 'TotalCrossVM/src/nm/ui/image/**'
-      - 'scripts/validate-native-startup-*.py'
+      - 'TotalCrossVM/src/init/startup.c'
+      - 'TotalCrossVM/src/tcvm/context.c'
+      - 'TotalCrossVM/src/tcvm/tcthread.c'
+      - 'TotalCrossVM/src/tcvm/tcthread.h'
+      - 'TotalCrossVM/src/tcvm/posix/tcthread_c.h'
+      - 'scripts/validate-posix-shutdown-*.py'
 jobs:
   canonical-native-build:
     uses: ./.github/workflows/build.yml
@@ -280,6 +286,25 @@ jobs:
         if-no-files-found: warn
         retention-days: 30
 
+    - name: Run deployed linux POSIX worker shutdown
+      run: |
+        python3 scripts/validate-posix-shutdown-linux.py \
+          --sdk-root validation/artifacts/sdk-build/build/TotalCross \
+          --native-root validation/artifacts/linux-amd64 \
+          --investigation-root validation/performance-lab \
+          --java-source TotalCrossSDK/src/test/resources/native-startup/posix-shutdown/PosixShutdownProbe.java \
+          --jpeg-fixture validation/performance-lab/investigations/7.3.0-functional/cases/image-ownership/fixtures/red-8x8.jpg \
+          --output "${RUNNER_TEMP}/posix-shutdown-linux"
+
+    - name: Preserve Linux POSIX shutdown evidence
+      if: always()
+      uses: actions/upload-artifact@v7
+      with:
+        name: posix-shutdown-linux-runtime-${{ github.sha }}
+        path: ${{ runner.temp }}/posix-shutdown-linux
+        if-no-files-found: warn
+        retention-days: 30
+
     - name: Preserve Linux runtime evidence
       if: always()
       uses: actions/upload-artifact@v7
@@ -348,6 +373,25 @@ jobs:
       with:
         name: long-constant-macos-runtime-${{ github.sha }}
         path: ${{ runner.temp }}/long-constant-macos
+        if-no-files-found: warn
+        retention-days: 30
+
+    - name: Run deployed macos POSIX worker shutdown
+      run: |
+        python3 scripts/validate-posix-shutdown-macos.py \
+          --sdk-root validation/artifacts/sdk-build/build/TotalCross \
+          --native-root validation/artifacts/macos-arm64 \
+          --java-source TotalCrossSDK/src/test/resources/native-startup/posix-shutdown/PosixShutdownProbe.java \
+          --output "${RUNNER_TEMP}/posix-shutdown-macos" \
+          --admission-race-repetitions 30 \
+          --concurrent-exit-repetitions 30
+
+    - name: Preserve macOS POSIX shutdown evidence
+      if: always()
+      uses: actions/upload-artifact@v7
+      with:
+        name: posix-shutdown-macos-runtime-${{ github.sha }}
+        path: ${{ runner.temp }}/posix-shutdown-macos
         if-no-files-found: warn
         retention-days: 30
 
