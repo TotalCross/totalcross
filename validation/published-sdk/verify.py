@@ -25,8 +25,16 @@ def verify():
     env=os.environ.copy()
     env.pop('TOTALCROSS_ACTIVATION_KEY',None)
     if sys.platform=='linux': env['LD_LIBRARY_PATH']=str(exe.parent)+':'+env.get('LD_LIBRARY_PATH','')
+    marker=exe.parent/'probe-ready.txt'
+    marker.unlink(missing_ok=True)
     with subprocess.Popen([str(exe)],cwd=exe.parent,env=env) as proc:
         try:
+            for _ in range(120):
+                if proc.poll() is not None:raise RuntimeError(f'Exited before initUI: {proc.returncode}')
+                if marker.is_file() and marker.read_bytes()==b'TC_UI_READY':break
+                time.sleep(.25)
+            else:raise RuntimeError('No initUI marker within 30 seconds')
+            print('TC_UI_READY verified',flush=True)
             for _ in range(40):
                 time.sleep(.25)
                 if proc.poll() is not None:raise RuntimeError(f'Exited early: {proc.returncode}')
