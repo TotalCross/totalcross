@@ -13,6 +13,12 @@ s = s.replace('int frames = 0;', '''int frames = 0;
     void measuredPaint() {
         if (reported) return;
         ++paints;
+        if (paints == 1 || paints == 100) {
+            try {
+                totalcross.io.File stage = new totalcross.io.File(Settings.appPath + "/step" + paints + ".txt", totalcross.io.File.CREATE_EMPTY);
+                stage.close();
+            } catch (Exception failure) { failure.printStackTrace(); }
+        }
         if (paints == 120) {
             firstUpdates = updates;
             startMs = Vm.getTimeStamp();
@@ -30,7 +36,11 @@ s = s.replace('int frames = 0;', '''int frames = 0;
             } catch (Exception failure) { failure.printStackTrace(); }
         }
     }''')
-s = s.replace('repaintNow();','++updates; repaintNow();').replace('e.printStackTrace();','++errors; e.printStackTrace();').replace('failur++errors; e.printStackTrace();','failure.printStackTrace();')
+s = s.replace('int frames = 0;', 'int frames = 0;\n    private UpdateListener animation;')
+s = s.replace('addUpdateListener(new UpdateListener() {','animation = new UpdateListener() {')
+end = s.index('        });',s.index('animation = new UpdateListener() {'))
+s = s[:end]+'        };\n        addUpdateListener(animation);'+s[end+11:]
+s = s.replace('repaintNow();' ,'++updates; repaintNow();').replace(' e.printStackTrace();',' ++errors; e.printStackTrace();')
 s = s.replace('j++;\n            }','j++;\n            }\n            measuredPaint();')
 assert s.count('measuredPaint();')==1
 source.write_text(s)

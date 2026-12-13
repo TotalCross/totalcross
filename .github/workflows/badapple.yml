@@ -10,10 +10,15 @@ permissions:
 jobs:
   benchmark:
     if: github.repository == 'TotalCross/totalcross'
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     defaults:
       run:
+        shell: bash
         working-directory: validation/published-sdk/bench
     steps:
       - uses: actions/checkout@v4
@@ -32,13 +37,20 @@ jobs:
           java-version: '17'
       - name: Prepare pinned sources and install Linux runtime libraries
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y xvfb libegl1 libgles2 libgl1-mesa-dri libglu1-mesa libx11-6 libxext6 libxrender1 libfontconfig1 x11-utils
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y libsdl2-2.0-0 libsdl2-image-2.0-0 libsdl2-ttf-2.0-0 libsdl2-mixer-2.0-0 libopenal1 xvfb libegl1 libgles2 libgl1-mesa-dri libglu1-mesa libx11-6 libxext6 libxrender1 libfontconfig1 x11-utils
+          fi
           rm input/src/main/java/com/totalcross/sample/badapple/RunBadAppleTCApplication.java
-          python3 instrument.py input/src/main/java/com/totalcross/sample/badapple/BadAppleTC.java
+          python instrument.py input/src/main/java/com/totalcross/sample/badapple/BadAppleTC.java
       - name: Package both versions with the same plugin
         env:
           TOTALCROSS_ACTIVATION_KEY: ${{ secrets.TOTALCROSS_ACTIVATION_KEY }}
-        run: python3 native.py build
+        run: python native.py build
       - name: Alternate versions on a single runner
-        run: xvfb-run -a -s "-screen 0 848x480x24" python3 -u native.py measure
+        run: |
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            xvfb-run -a -s "-screen 0 848x480x24" python -u native.py measure
+          else
+            python -u native.py measure
+          fi

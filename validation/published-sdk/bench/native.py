@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: LGPL-2.1-only
 import os, re, shutil, subprocess, sys, time
 from pathlib import Path
+system='win32' if os.name=='nt' else 'linux'
+exe_name='BadAppleTC.exe' if os.name=='nt' else 'BadAppleTC'
 versions = ['6.1.1','7.3.0']
 if sys.argv[1]=='build':
     assert os.environ.get('TOTALCROSS_ACTIVATION_KEY')
@@ -9,10 +11,10 @@ if sys.argv[1]=='build':
         base=Path(v)
         shutil.copytree('input/src',base/'src')
         pom=Path('../pom.xml').read_text().replace('ReleaseProbe','BadAppleTC').replace('7.3.0',v)
-        pom=re.sub(r'<platforms>.*?</platforms>','<platforms><platform>-linux</platform></platforms>',pom,flags=re.S)
+        pom=re.sub(r'<platforms>.*?</platforms>',f'<platforms><platform>-{system}</platform></platforms>',pom,flags=re.S)
         (base/'pom.xml').write_text(pom)
         for attempt in range(3):
-            p=subprocess.run(['mvn','-B','-ntp','package'],cwd=base,capture_output=True,text=True)
+            p=subprocess.run([shutil.which('mvn'),'-B','-ntp','package'],cwd=base,capture_output=True,text=True)
             if p.returncode==0 or 'status code: 429' not in p.stdout: break
             time.sleep(30)
         print('BUILD',v,p.returncode,flush=True)
@@ -23,23 +25,26 @@ if sys.argv[1]=='build':
     sys.exit(0)
 valid=[]
 for v in versions:
-    if (Path(v)/'target/install/linux/BadAppleTC').is_file():valid.append(v)
+    if (Path(v)/'target/install'/system/exe_name).is_file():valid.append(v)
+    else: print('MISSING',v, [f.name for f in (Path(v)/'target/install'/system).glob('*')][:25])
 print('AVAILABLE', valid)
 for v in valid+valid[::-1]+valid:
-    folder=(Path(v)/'target/install/linux').resolve()
-    exe=folder/'BadAppleTC'
+    if v not in valid:continue
+    folder=(Path(v)/'target/install'/system).resolve()
+    exe=folder/exe_name
     exe.chmod(0o755)
     marker=folder/'frames.csv'
     marker.unlink(missing_ok=True)
-    env=dict(os.environ,LD_LIBRARY_PATH=str(folder),LIBGL_ALWAYS_SOFTWARE='1')
+    env=dict(os.environ,LD_LIBRARY_PATH=str(folder),SDL_AUDIODRIVER="dummy",LIBGL_ALWAYS_SOFTWARE='1')
     with open(folder/'run.log','wb') as log,subprocess.Popen([exe],env=env,cwd=folder,stdout=log,stderr=log) as p:
         try:
-            for n in range(600):
+            for n in range(300):
                 if marker.exists() and marker.stat().st_size:break
                 if p.poll() is not None:break
                 time.sleep(.15)
             if not marker.exists():
                 print('NO RESULT',v,p.poll())
+                print('PROGRESS', [x.name for x in folder.glob('step*.txt')])
                 for l in (folder/'run.log').read_text(errors='ignore').splitlines()[-10:]:
                     print(re.sub('[0-9A-Fa-f]{24,}','[redacted]',l[:170]))
                 valid.remove(v) if v in valid else None
