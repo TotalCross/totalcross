@@ -1406,7 +1406,7 @@ static void drawRoundGradient(Context currentContext, TCObject g, int32 startX, 
          if (leftOffset < 0) leftOffset = 0;
          if (rightOffset < 0) rightOffset = 0;
       }
-      p = makePixel(red >> 16, green >> 16, blue >> 16);
+      p = makePixelA((uint32)Graphics_alpha(g) >> 24, red >> 16, green >> 16, blue >> 16);
       if (!optimize || leftOffset != 0 || rightOffset != 0)
       {
          if (vertical)
