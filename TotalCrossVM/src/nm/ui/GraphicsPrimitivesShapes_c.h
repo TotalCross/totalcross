@@ -42,6 +42,7 @@ static void ellipseDrawAndFill(Context currentContext, TCObject g, int32 xc, int
    int32 y = 0;       // ellipse points
    if (rx < 0 || ry < 0) // guich@501_13
       return;
+   c.pixel = pc1; // The gradient loop updates RGB only.
    c1.pixel = pc1;
    c2.pixel = pc2;
 
@@ -61,7 +62,6 @@ static void ellipseDrawAndFill(Context currentContext, TCObject g, int32 xc, int
       green = startGreen << 16;
       blue = startBlue << 16;
    }
-   else c.pixel = c1.pixel;
 
    while (d2 < 0)          // til slope = -1
    {

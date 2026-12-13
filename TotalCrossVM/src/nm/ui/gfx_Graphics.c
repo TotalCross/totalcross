@@ -14,6 +14,17 @@
 #endif
 #include "GraphicsPrimitives_c.h"
 
+// Solid color helpers force opacity. Gradient stops must retain Graphics.alpha.
+static Pixel gradientPixel(TCObject g, int32 rgb)
+{
+   int32 argb = (rgb & 0x00FFFFFF) | Graphics_alpha(g);
+#ifdef SKIA_H
+   return (Pixel)argb;
+#else
+   return makePixelARGB(argb);
+#endif
+}
+
 #if defined(WINCE) || (defined(WIN32) && TC_WINDOWING_NATIVE)
  #include "win/gfx_Graphics_c.h"
 #elif TC_GRAPHICS_GLES
@@ -103,7 +114,8 @@ TC_API void tugG_fillEllipse_iiii(NMParams p) // totalcross/ui/gfx/Graphics nati
 TC_API void tugG_fillEllipseGradient_iiii(NMParams p) // totalcross/ui/gfx/Graphics native public void fillEllipseGradient(int xc, int yc, int rx, int ry);
 {
    TCObject g = p->obj[0];
-   ellipseDrawAndFill(p->currentContext, g, p->i32[0], p->i32[1], p->i32[2], p->i32[3], Graphics_forePixel(g), Graphics_backPixel(g), true, true);
+   ellipseDrawAndFill(p->currentContext, g, p->i32[0], p->i32[1], p->i32[2], p->i32[3],
+      gradientPixel(g, Graphics_foreColor(g)), gradientPixel(g, Graphics_backColor(g)), true, true);
 }
 //////////////////////////////////////////////////////////////////////////
 TC_API void tugG_drawArc_iiidd(NMParams p) // totalcross/ui/gfx/Graphics native public void drawArc(int xc, int yc, int r, double startAngle, double endAngle);
@@ -127,7 +139,8 @@ TC_API void tugG_fillPie_iiidd(NMParams p) // totalcross/ui/gfx/Graphics native 
 TC_API void tugG_fillPieGradient_iiidd(NMParams p) // totalcross/ui/gfx/Graphics native public void fillPieGradient(int xc, int yc, int r, double startAngle, double endAngle);
 {
    TCObject g = p->obj[0];
-   arcPiePointDrawAndFill(p->currentContext, g, p->i32[0], p->i32[1], p->i32[2], p->i32[2], p->dbl[0], p->dbl[1], Graphics_forePixel(g), Graphics_backPixel(g), true, true, true);
+   arcPiePointDrawAndFill(p->currentContext, g, p->i32[0], p->i32[1], p->i32[2], p->i32[2], p->dbl[0], p->dbl[1],
+      gradientPixel(g, Graphics_foreColor(g)), gradientPixel(g, Graphics_backColor(g)), true, true, true);
 }
 //////////////////////////////////////////////////////////////////////////
 TC_API void tugG_drawEllipticalArc_iiiidd(NMParams p) // totalcross/ui/gfx/Graphics native public void drawEllipticalArc(int xc, int yc, int rx, int ry, double startAngle, double endAngle);
@@ -151,7 +164,8 @@ TC_API void tugG_fillEllipticalPie_iiiidd(NMParams p) // totalcross/ui/gfx/Graph
 TC_API void tugG_fillEllipticalPieGradient_i(NMParams p) // totalcross/ui/gfx/Graphics native public void fillEllipticalPieGradient(int xc, int yc, int rx, int ry, double startAngle, double endAngle);
 {
    TCObject g = p->obj[0];
-   arcPiePointDrawAndFill(p->currentContext, g, p->i32[0], p->i32[1], p->i32[2], p->i32[2], p->dbl[0], p->dbl[1], Graphics_forePixel(g), Graphics_backPixel(g), true, true, true);
+   arcPiePointDrawAndFill(p->currentContext, g, p->i32[0], p->i32[1], p->i32[2], p->i32[3], p->dbl[0], p->dbl[1],
+      gradientPixel(g, Graphics_foreColor(g)), gradientPixel(g, Graphics_backColor(g)), true, true, true);
 }
 //////////////////////////////////////////////////////////////////////////
 TC_API void tugG_drawCircle_iii(NMParams p) // totalcross/ui/gfx/Graphics native public void drawCircle(int xc, int yc, int r);
@@ -169,7 +183,8 @@ TC_API void tugG_fillCircle_iii(NMParams p) // totalcross/ui/gfx/Graphics native
 TC_API void tugG_fillCircleGradient_iii(NMParams p) // totalcross/ui/gfx/Graphics native public void fillCircleGradient(int xc, int yc, int r);
 {
    TCObject g = p->obj[0];
-   ellipseDrawAndFill(p->currentContext, g, p->i32[0], p->i32[1], p->i32[2], p->i32[2], Graphics_foreColor(g), Graphics_backPixel(g), true, true);
+   ellipseDrawAndFill(p->currentContext, g, p->i32[0], p->i32[1], p->i32[2], p->i32[2],
+      gradientPixel(g, Graphics_foreColor(g)), gradientPixel(g, Graphics_backColor(g)), true, true);
 }
 //////////////////////////////////////////////////////////////////////////
 TC_API void tugG_getPixel_ii(NMParams p) // totalcross/ui/gfx/Graphics native public int getPixel(int x, int y);
@@ -239,7 +254,8 @@ TC_API void tugG_fillPolygonGradient_IIi(NMParams p) // totalcross/ui/gfx/Graphi
    int32* yp = (int32 *)ARRAYOBJ_START(yPoints);
 
    if (checkArrayRange(p->currentContext, xPoints, 0, nPoints) && checkArrayRange(p->currentContext, yPoints, 0, nPoints))
-      fillPolygon(p->currentContext, g, xp, yp, nPoints, 0, 0, 0, 0, 0, Graphics_forePixel(g), Graphics_backPixel(g), true, false);
+      fillPolygon(p->currentContext, g, xp, yp, nPoints, 0, 0, 0, 0, 0,
+         gradientPixel(g, Graphics_foreColor(g)), gradientPixel(g, Graphics_backColor(g)), true, false);
 }
 //////////////////////////////////////////////////////////////////////////
 TC_API void tugG_drawPolygon_IIi(NMParams p) // totalcross/ui/gfx/Graphics native public void drawPolygon(int []xPoints, int []yPoints, int nPoints);
