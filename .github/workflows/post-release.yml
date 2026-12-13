@@ -37,6 +37,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Resolve published artifacts and package
+        id: package
         env:
           TOTALCROSS_ACTIVATION_KEY: ${{ secrets.TOTALCROSS_ACTIVATION_KEY }}
         run: |
@@ -48,6 +49,9 @@ jobs:
             grep -F "Downloaded from central: https://repo.maven.apache.org/maven2/com/totalcross/$artifact" "$RUNNER_TEMP/consumer.log"
           done
           grep -F 'Download TotalCross SDK 7.3.0' "$RUNNER_TEMP/consumer.log" >/dev/null
+      - name: Install Linux graphics runtime libraries
+        if: matrix.os == 'ubuntu-latest'
+        run: sudo apt-get update && sudo apt-get install --yes xvfb libegl1 libgles2 libgl1-mesa-dri libglu1-mesa libx11-6 libxext6 libxrender1 libfontconfig1 x11-utils
       - name: Check outputs and desktop process
         run: |
           if [[ "$RUNNER_OS" == Linux ]]; then
@@ -55,6 +59,11 @@ jobs:
           else
             python verify.py
           fi
+      - name: Deploy pinned public samples
+        if: matrix.os == 'ubuntu-latest' && !cancelled() && steps.package.outcome == 'success'
+        env:
+          TOTALCROSS_ACTIVATION_KEY: ${{ secrets.TOTALCROSS_ACTIVATION_KEY }}
+        run: python samples.py
       - name: Configure AWS for Device Farm
         if: matrix.os == 'ubuntu-latest' && vars.DEVICE_FARM_ROLE_ARN != ''
         uses: aws-actions/configure-aws-credentials@v4

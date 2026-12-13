@@ -30,7 +30,13 @@ def verify():
             for _ in range(40):
                 time.sleep(.25)
                 if proc.poll() is not None:raise RuntimeError(f'Exited early: {proc.returncode}')
-            print('Process alive for 10 seconds. Window visibility requires separate confirmation.')
+            print('Process alive for 10 seconds.')
+            if sys.platform=='linux':
+                print(subprocess.check_output(['xwininfo','-root','-tree'],text=True))
+            if sys.platform=='win32':
+                subprocess.run(['powershell','-NoProfile','-Command',f'Get-Process -Id {proc.pid} | Format-List MainWindowTitle,MainWindowHandle,Responding'],check=True)
+            if sys.platform=='darwin':
+                subprocess.run(['swift','-e',f'import CoreGraphics; let windows = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as! [[String:Any]]; print(windows.filter {{ ($0["kCGWindowOwnerPID"] as? Int) == {proc.pid} }}.map {{ $0["kCGWindowBounds"]! }})'],check=False)
         finally:
             if proc.poll() is None:
                 proc.terminate()
