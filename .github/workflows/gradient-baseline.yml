@@ -1,0 +1,39 @@
+# Copyright (C) 2026 Amalgam Solucoes em TI Ltda
+#
+# SPDX-License-Identifier: LGPL-2.1-only
+name: Gradient baseline
+on:
+  push:
+    branches: [codex/gradient-alpha-baseline]
+permissions:
+  contents: read
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: probe
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - shell: bash
+        working-directory: probe
+        run: |
+          curl --retry 3 -fsSL https://totalcross-release.s3.us-west-2.amazonaws.com/7.3/TotalCross-7.3.0.zip -o old.zip
+          python -m zipfile -e old.zip extracted
+          SDK=$(find extracted -name totalcross-sdk.jar -print -quit)
+          export TOTALCROSS3_HOME="$(dirname "$(dirname "$SDK")")"
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            sudo apt-get update -qq && sudo apt-get install -y xvfb libegl1 libgles2 libgl1-mesa-dri libglu1-mesa libx11-6 libxext6 libxrender1 libfontconfig1
+            xvfb-run -a python -u test.py
+          else
+            python -u test.py
+          fi
