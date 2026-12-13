@@ -43,4 +43,16 @@ s = s[:end]+'        };\n        addUpdateListener(animation);'+s[end+11:]
 s = s.replace('repaintNow();' ,'++updates; repaintNow();').replace(' e.printStackTrace();',' ++errors; e.printStackTrace();')
 s = s.replace('j++;\n            }','j++;\n            }\n            measuredPaint();')
 assert s.count('measuredPaint();')==1
+s=s.replace('    public BadAppleTC()', '    static { Settings.windowSize = Settings.WINDOWSIZE_600X800; }\n    public BadAppleTC()')
+s=s.replace('temp.split(" ")','temp.trim().split(" ")')
+s=s.replace('++errors; e.printStackTrace();','''if (++errors==1) {
+                    try {
+                        String detail = "frame " + i + " " + e.getClass().getName();
+                        byte[] bytes = detail.getBytes();
+                        totalcross.io.File err = new totalcross.io.File(Settings.appPath + "/problem.txt", totalcross.io.File.CREATE_EMPTY);
+                        err.writeBytes(bytes,0,bytes.length);
+                        err.close();
+                    } catch (Exception ignore) { }
+                    e.printStackTrace();
+                }''')
 source.write_text(s)

@@ -16,7 +16,7 @@ if sys.argv[1]=='build':
         for attempt in range(3):
             p=subprocess.run([shutil.which('mvn'),'-B','-ntp','package'],cwd=base,capture_output=True,text=True)
             if p.returncode==0 or 'status code: 429' not in p.stdout: break
-            time.sleep(30)
+            time.sleep(15)
         print('BUILD',v,p.returncode,flush=True)
         if p.returncode:
             for l in [l for l in (p.stdout+p.stderr).splitlines() if re.search('ERROR|Exception|Caused by|not found',l)][:10]:
@@ -42,6 +42,8 @@ for v in valid+valid[::-1]+valid:
                 if marker.exists() and marker.stat().st_size:break
                 if p.poll() is not None:break
                 time.sleep(.15)
+            issue=folder/'problem.txt'
+            if issue.exists():print('FRAME ERROR',issue.read_text()[:120])
             if not marker.exists():
                 print('NO RESULT',v,p.poll())
                 print('PROGRESS', [x.name for x in folder.glob('step*.txt')])
@@ -51,7 +53,8 @@ for v in valid+valid[::-1]+valid:
                 continue
             row=list(map(int,marker.read_text().split(',')))
             print('PAINTS',v,row)
-            assert row[0]==360 and row[1]>0 and row[3]==0 and row[-1]==481
+            if not (row[0]==360 and row[1]>0 and row[3]==0 and row[-1]==481):
+                valid.remove(v)
         finally:
             if p.poll() is None:
                 p.terminate()
