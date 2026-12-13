@@ -35,7 +35,14 @@ public class GradientProbe extends MainWindow {
           default: g.fillCircle(48,48,40);
         }
         byte[] row = new byte[384];
+        if (a == 255 && i == 2) {
+          img.getPixelRow(row,12);
+          if ((row[40*4+3]&255) != 0) throw new Exception("Wrong vertical radius");
+        }
         img.getPixelRow(row,y);
+        if (a == 255 && i < 2 && (row[(96-x)*4+3]&255) != 0) {
+          throw new Exception("Painted the opposite sector");
+        }
         int p=4*x;
         report.append(names[i]).append(" ").append(a).append(" ").append(row[p+3]&255)
           .append(" ").append(row[p]&255).append(" ").append(row[p+1]&255).append(" ").append(row[p+2]&255).append("\n");
