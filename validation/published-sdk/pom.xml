@@ -1,0 +1,55 @@
+<!--
+Copyright (C) 2026 Amalgam Solucoes em TI Ltda
+
+SPDX-License-Identifier: LGPL-2.1-only
+-->
+
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>com.totalcross.validation</groupId>
+  <artifactId>ReleaseProbe</artifactId>
+  <version>1.0</version>
+  <properties>
+    <maven.compiler.source>8</maven.compiler.source>
+    <maven.compiler.target>8</maven.compiler.target>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <!-- Set TOTALCROSS_ACTIVATION_KEY or replace the value locally with your own key. Never commit it. -->
+    <totalcross.activation_key>${env.TOTALCROSS_ACTIVATION_KEY}</totalcross.activation_key>
+  </properties>
+  <dependencies>
+    <dependency>
+      <groupId>com.totalcross</groupId>
+      <artifactId>totalcross-sdk</artifactId>
+      <version>7.3.0</version>
+    </dependency>
+  </dependencies>
+  <build>
+    <finalName>ReleaseProbe</finalName>
+    <plugins>
+      <plugin>
+        <groupId>com.totalcross</groupId>
+        <artifactId>totalcross-maven-plugin</artifactId>
+        <version>2.0.4</version>
+        <configuration>
+          <jdkPath>${java.home}</jdkPath>
+          <name>ReleaseProbe</name>
+          <activationKey>${totalcross.activation_key}</activationKey>
+          <platforms>
+            <platform>-win32</platform>
+            <platform>-android</platform>
+            <platform>-ios</platform>
+            <platform>-linux</platform>
+            <platform>-linux_arm</platform>
+            <platform>-macos</platform>
+          </platforms>
+        </configuration>
+        <executions>
+          <execution>
+            <phase>package</phase>
+            <goals><goal>package</goal></goals>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+</project>

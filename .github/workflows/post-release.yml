@@ -1,0 +1,75 @@
+# Copyright (C) 2026 Amalgam Solucoes em TI Ltda
+#
+# SPDX-License-Identifier: LGPL-2.1-only
+
+name: TotalCross published SDK smoke test
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/published-sdk-730-smoke]
+permissions:
+  contents: read
+jobs:
+  consumer:
+    permissions:
+      contents: read
+      id-token: write
+    if: github.repository == 'TotalCross/totalcross' && (github.ref == 'refs/heads/codex/published-sdk-730-smoke' || github.ref == 'refs/heads/master')
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    defaults:
+      run:
+        working-directory: validation/published-sdk
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Resolve published artifacts and package
+        env:
+          TOTALCROSS_ACTIVATION_KEY: ${{ secrets.TOTALCROSS_ACTIVATION_KEY }}
+        run: |
+          set -euo pipefail
+          [[ "$TOTALCROSS_ACTIVATION_KEY" =~ ^[a-fA-F0-9]{24}$ ]] || { echo "Missing or invalid activation secret"; exit 1; }
+          echo '<settings/>' > central.xml
+          mvn -B -s central.xml -gs central.xml -Dmaven.repo.local="$RUNNER_TEMP/m2-probe" clean package 2>&1 | tee "$RUNNER_TEMP/consumer.log"
+          for artifact in totalcross-sdk/7.3.0/totalcross-sdk-7.3.0.jar totalcross-maven-plugin/2.0.4/totalcross-maven-plugin-2.0.4.jar; do
+            grep -F "Downloaded from central: https://repo.maven.apache.org/maven2/com/totalcross/$artifact" "$RUNNER_TEMP/consumer.log"
+          done
+          grep -F 'Download TotalCross SDK 7.3.0' "$RUNNER_TEMP/consumer.log" >/dev/null
+      - name: Check outputs and desktop process
+        run: |
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            xvfb-run -a python verify.py
+          else
+            python verify.py
+          fi
+      - name: Configure AWS for Device Farm
+        if: matrix.os == 'ubuntu-latest' && vars.DEVICE_FARM_ROLE_ARN != ''
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-region: us-west-2
+          role-to-assume: ${{ vars.DEVICE_FARM_ROLE_ARN }}
+      - name: Test mobile packages and require review of videos
+        if: matrix.os == 'ubuntu-latest' && vars.DEVICE_FARM_ROLE_ARN != ''
+        env:
+          DEVICE_FARM_PROJECT_ARN: ${{ vars.DEVICE_FARM_PROJECT_ARN }}
+          DEVICE_FARM_ANDROID_POOL_ARN: ${{ vars.DEVICE_FARM_ANDROID_POOL_ARN }}
+          DEVICE_FARM_IOS_POOL_ARN: ${{ vars.DEVICE_FARM_IOS_POOL_ARN }}
+        run: python farm.py
+      - name: Flag missing Device Farm integration
+        if: matrix.os == 'ubuntu-latest' && vars.DEVICE_FARM_ROLE_ARN == ''
+        run: |
+          echo "::error::Mobile qualification pending. Configure Device Farm role, project and pools."
+          exit 1
