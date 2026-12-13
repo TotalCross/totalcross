@@ -1,0 +1,55 @@
+# Copyright (C) 2026 Amalgam Solucoes em TI Ltda
+# SPDX-License-Identifier: LGPL-2.1-only
+import os, re, shutil, subprocess, sys, time
+from pathlib import Path
+versions = ['6.1.1','7.3.0']
+if sys.argv[1]=='build':
+    assert os.environ.get('TOTALCROSS_ACTIVATION_KEY')
+    for v in versions:
+        base=Path(v)
+        shutil.copytree('input/src',base/'src')
+        pom=Path('../pom.xml').read_text().replace('ReleaseProbe','BadAppleTC').replace('7.3.0',v)
+        pom=re.sub(r'<platforms>.*?</platforms>','<platforms><platform>-linux</platform></platforms>',pom,flags=re.S)
+        (base/'pom.xml').write_text(pom)
+        for attempt in range(3):
+            p=subprocess.run(['mvn','-B','-ntp','package'],cwd=base,capture_output=True,text=True)
+            if p.returncode==0 or 'status code: 429' not in p.stdout: break
+            time.sleep(30)
+        print('BUILD',v,p.returncode,flush=True)
+        if p.returncode:
+            for l in [l for l in (p.stdout+p.stderr).splitlines() if re.search('ERROR|Exception|Caused by|not found',l)][:10]:
+                if '/r ' not in l and 'activation' not in l.lower():
+                    print(re.sub('[0-9A-Fa-f]{24,}','[redacted]',l[:260]))
+    sys.exit(0)
+valid=[]
+for v in versions:
+    if (Path(v)/'target/install/linux/BadAppleTC').is_file():valid.append(v)
+print('AVAILABLE', valid)
+for v in valid+valid[::-1]+valid:
+    folder=(Path(v)/'target/install/linux').resolve()
+    exe=folder/'BadAppleTC'
+    exe.chmod(0o755)
+    marker=folder/'frames.csv'
+    marker.unlink(missing_ok=True)
+    env=dict(os.environ,LD_LIBRARY_PATH=str(folder),LIBGL_ALWAYS_SOFTWARE='1')
+    with open(folder/'run.log','wb') as log,subprocess.Popen([exe],env=env,cwd=folder,stdout=log,stderr=log) as p:
+        try:
+            for n in range(600):
+                if marker.exists() and marker.stat().st_size:break
+                if p.poll() is not None:break
+                time.sleep(.15)
+            if not marker.exists():
+                print('NO RESULT',v,p.poll())
+                for l in (folder/'run.log').read_text(errors='ignore').splitlines()[-10:]:
+                    print(re.sub('[0-9A-Fa-f]{24,}','[redacted]',l[:170]))
+                valid.remove(v) if v in valid else None
+                continue
+            row=list(map(int,marker.read_text().split(',')))
+            print('PAINTS',v,row)
+            assert row[0]==360 and row[1]>0 and row[3]==0 and row[-1]==481
+        finally:
+            if p.poll() is None:
+                p.terminate()
+                try:p.wait(4)
+                except subprocess.TimeoutExpired:p.kill()
+assert len(valid)==2

@@ -1,0 +1,44 @@
+# Copyright (C) 2026 Amalgam Solucoes em TI Ltda
+# SPDX-License-Identifier: LGPL-2.1-only
+name: BadApple native frame comparison
+on:
+  push:
+    branches: [codex/badapple-730-comparison]
+    paths: ['validation/published-sdk/bench/**', '.github/workflows/badapple.yml']
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    if: github.repository == 'TotalCross/totalcross'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: validation/published-sdk/bench
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: validation/published-sdk
+      - uses: actions/checkout@v4
+        with:
+          repository: TotalCross/BadApple
+          ref: 38556a9c24ffd7dd434390b37a38542af749de2a
+          path: validation/published-sdk/bench/input
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Prepare pinned sources and install Linux runtime libraries
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y xvfb libegl1 libgles2 libgl1-mesa-dri libglu1-mesa libx11-6 libxext6 libxrender1 libfontconfig1 x11-utils
+          rm input/src/main/java/com/totalcross/sample/badapple/RunBadAppleTCApplication.java
+          python3 instrument.py input/src/main/java/com/totalcross/sample/badapple/BadAppleTC.java
+      - name: Package both versions with the same plugin
+        env:
+          TOTALCROSS_ACTIVATION_KEY: ${{ secrets.TOTALCROSS_ACTIVATION_KEY }}
+        run: python3 native.py build
+      - name: Alternate versions on a single runner
+        run: xvfb-run -a -s "-screen 0 848x480x24" python3 -u native.py measure
