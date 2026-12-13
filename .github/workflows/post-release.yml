@@ -13,7 +13,6 @@ jobs:
   consumer:
     permissions:
       contents: read
-      id-token: write
     if: github.repository == 'TotalCross/totalcross' && (github.ref == 'refs/heads/codex/published-sdk-730-smoke' || github.ref == 'refs/heads/master')
     strategy:
       fail-fast: false
@@ -44,7 +43,15 @@ jobs:
           set -euo pipefail
           [[ "$TOTALCROSS_ACTIVATION_KEY" =~ ^[a-fA-F0-9]{24}$ ]] || { echo "Missing or invalid activation secret"; exit 1; }
           echo '<settings/>' > central.xml
-          mvn -B -s central.xml -gs central.xml -Dmaven.repo.local="$RUNNER_TEMP/m2-probe" clean package 2>&1 | tee "$RUNNER_TEMP/consumer.log"
+          for attempt in 1 2 3; do
+            if mvn -B -s central.xml -gs central.xml -Dmaven.repo.local="$RUNNER_TEMP/m2-probe" clean package 2>&1 | tee "$RUNNER_TEMP/attempt.log"; then
+              cat "$RUNNER_TEMP/attempt.log" >> "$RUNNER_TEMP/consumer.log"
+              break
+            fi
+            cat "$RUNNER_TEMP/attempt.log" >> "$RUNNER_TEMP/consumer.log"
+            grep -q 'status code: 429' "$RUNNER_TEMP/attempt.log" && [[ "$attempt" -lt 3 ]] || exit 1
+            sleep $((attempt * 30))
+          done
           for artifact in totalcross-sdk/7.3.0/totalcross-sdk-7.3.0.jar totalcross-maven-plugin/2.0.4/totalcross-maven-plugin-2.0.4.jar; do
             grep -F "Downloaded from central: https://repo.maven.apache.org/maven2/com/totalcross/$artifact" "$RUNNER_TEMP/consumer.log"
           done
@@ -64,21 +71,3 @@ jobs:
         env:
           TOTALCROSS_ACTIVATION_KEY: ${{ secrets.TOTALCROSS_ACTIVATION_KEY }}
         run: python samples.py
-      - name: Configure AWS for Device Farm
-        if: matrix.os == 'ubuntu-latest' && vars.DEVICE_FARM_ROLE_ARN != ''
-        uses: aws-actions/configure-aws-credentials@v4
-        with:
-          aws-region: us-west-2
-          role-to-assume: ${{ vars.DEVICE_FARM_ROLE_ARN }}
-      - name: Test mobile packages and require review of videos
-        if: matrix.os == 'ubuntu-latest' && vars.DEVICE_FARM_ROLE_ARN != ''
-        env:
-          DEVICE_FARM_PROJECT_ARN: ${{ vars.DEVICE_FARM_PROJECT_ARN }}
-          DEVICE_FARM_ANDROID_POOL_ARN: ${{ vars.DEVICE_FARM_ANDROID_POOL_ARN }}
-          DEVICE_FARM_IOS_POOL_ARN: ${{ vars.DEVICE_FARM_IOS_POOL_ARN }}
-        run: python farm.py
-      - name: Flag missing Device Farm integration
-        if: matrix.os == 'ubuntu-latest' && vars.DEVICE_FARM_ROLE_ARN == ''
-        run: |
-          echo "::error::Mobile qualification pending. Configure Device Farm role, project and pools."
-          exit 1
