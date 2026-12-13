@@ -7,6 +7,11 @@ exe_name='BadAppleTC.exe' if os.name=='nt' else 'BadAppleTC'
 versions = ['6.1.1','7.3.0']
 if sys.argv[1]=='build':
     assert os.environ.get('TOTALCROSS_ACTIVATION_KEY')
+    frames=list(Path('input/src/main/resources/data').glob('out (*.txt'))
+    assert len(frames)==6569,len(frames)
+    for f in frames:
+        b=f.read_bytes()
+        if b'\r' in b:f.write_bytes(b.replace(b'\r\n',b'\n'))
     for v in versions:
         base=Path(v)
         shutil.copytree('input/src',base/'src')
@@ -24,6 +29,7 @@ if sys.argv[1]=='build':
                     print(re.sub('[0-9A-Fa-f]{24,}','[redacted]',l[:260]))
     sys.exit(0)
 valid=[]
+sizes=set()
 for v in versions:
     if (Path(v)/'target/install'/system/exe_name).is_file():valid.append(v)
     else: print('MISSING',v, [f.name for f in (Path(v)/'target/install'/system).glob('*')][:25])
@@ -36,6 +42,7 @@ for v in valid+valid[::-1]+valid:
     marker=folder/'frames.csv'
     marker.unlink(missing_ok=True)
     env=dict(os.environ,LD_LIBRARY_PATH=str(folder),SDL_AUDIODRIVER="dummy",LIBGL_ALWAYS_SOFTWARE='1')
+    if system=='linux':env.update(TC_WIDTH='848',TC_HEIGHT='480')
     with open(folder/'run.log','wb') as log,subprocess.Popen([exe],env=env,cwd=folder,stdout=log,stderr=log) as p:
         try:
             for n in range(300):
@@ -53,6 +60,7 @@ for v in valid+valid[::-1]+valid:
                 continue
             row=list(map(int,marker.read_text().split(',')))
             print('PAINTS',v,row)
+            sizes.add(tuple(row[4:6]))
             if not (row[0]==360 and row[1]>0 and row[3]==0 and row[-1]==481):
                 valid.remove(v)
         finally:
@@ -60,4 +68,4 @@ for v in valid+valid[::-1]+valid:
                 p.terminate()
                 try:p.wait(4)
                 except subprocess.TimeoutExpired:p.kill()
-assert len(valid)==2
+assert len(valid)==2 and len(sizes)==1, sizes
