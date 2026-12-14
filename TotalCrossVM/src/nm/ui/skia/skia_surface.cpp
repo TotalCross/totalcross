@@ -224,10 +224,13 @@ int skia_getPixelRow(int32 skiaSurface, void *output, int32 y, int32 width) {
 void skia_setPixel(int32 skiaSurface, int32 x, int32 y, Pixel pixel) {
     SKIA_TRACE()
     if (SkCanvas* targetCanvas = skiaGetCanvas(skiaSurface)) {
-        backPaint.setColor(skiaColorFromPixel(pixel));
+        // Raw pixel assignment must also replace opaque destinations.
+        SkPaint paint;
+        paint.setBlendMode(SkBlendMode::kSrc);
+        paint.setColor(skiaColorFromPixel(pixel));
         targetCanvas->save();
         targetCanvas->resetMatrix();
-        targetCanvas->drawRect(SkRect::MakeXYWH(x, y, 1, 1), backPaint);
+        targetCanvas->drawRect(SkRect::MakeXYWH(x, y, 1, 1), paint);
         targetCanvas->restore();
     }
 }
