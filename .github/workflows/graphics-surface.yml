@@ -1,6 +1,5 @@
 ---
-# Copyright (C) 2020-2021 TotalCross Global Mobile Platform Ltda
-# Copyright (C) 2022-2026 Amalgam Solucoes em TI Ltda
+# Copyright (C) 2026 Amalgam Solucoes em TI Ltda
 #
 # SPDX-License-Identifier: LGPL-2.1-only
 
@@ -341,11 +340,7 @@ jobs:
 
     - name: Build VM & Launcher
       run: |
-        if [ "${{ inputs.native-startup-validation }}" = "true" ]; then
-          CMAKE_STARTUP_TEST_ARGS="-DTC_BUILD_NATIVE_STARTUP_TEST=ON"
-        else
-          CMAKE_STARTUP_TEST_ARGS="-DTC_BUILD_NATIVE_STARTUP_TEST=ON"
-        fi
+        CMAKE_STARTUP_TEST_ARGS="-DTC_BUILD_NATIVE_STARTUP_TEST=ON"
         cmake -S TotalCrossVM -B build \
           -DCMAKE_BUILD_TYPE=Release \
           -DCMAKE_OSX_ARCHITECTURES=arm64 \
