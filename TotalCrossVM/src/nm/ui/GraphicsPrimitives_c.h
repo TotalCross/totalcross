@@ -677,7 +677,7 @@ static void drawDottedLine(Context currentContext, TCObject g, int32 x1, int32 y
     skia_drawDottedLine(skiaSurfaceForGraphics(g), x1, y1, x2, y2, pixel1 | Graphics_alpha(g), pixel2 | Graphics_alpha(g));
     skia_restoreClip(skiaSurfaceForGraphics(g));
 
-    markDirty(currentContext, g, min32(x1, x2), min32(y1, y2), abs(x2 - x1), abs(y2 - y1));
+    markDirty(currentContext, g, min32(x1, x2), min32(y1, y2), abs(x2 - x1) + 1, abs(y2 - y1) + 1);
 }
 #endif
 
@@ -702,7 +702,7 @@ static void drawLine(Context currentContext, TCObject g, int32 x1, int32 y1, int
    skia_drawLine(skiaSurfaceForGraphics(g), x1, y1, x2, y2, pixel | Graphics_alpha(g));
    skia_restoreClip(skiaSurfaceForGraphics(g));
 
-   markDirty(currentContext, g, min32(x1, x2), min32(y1, y2), abs(x2 - x1), abs(y2 - y1));
+   markDirty(currentContext, g, min32(x1, x2), min32(y1, y2), abs(x2 - x1) + 1, abs(y2 - y1) + 1);
 }
 #endif
 

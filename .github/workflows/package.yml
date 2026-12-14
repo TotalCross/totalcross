@@ -7,6 +7,8 @@
 name: Packages `totalcross`
 
 on:
+  push:
+    branches: [codex/graphics-731-integration]
   workflow_dispatch:
   schedule:
     - cron: "0 1 * * 1"
@@ -427,3 +429,36 @@ jobs:
             throw "Expected deploy directory not found: $path"
           }
         }
+
+  alpha_check:
+    needs: package_totalcross
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout: probe
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: actions/download-artifact@v4.1.7
+        with:
+          name: TotalCross-${{ needs.package_totalcross.outputs.version }}
+          path: probe/packaged
+      - shell: bash
+        working-directory: probe
+        run: |
+          python -m zipfile -e packaged/*.zip extracted
+          export TOTALCROSS3_HOME=extracted/TotalCross
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            sudo apt-get update -qq && sudo apt-get install -y xvfb libegl1 libgles2 libgl1-mesa-dri libglu1-mesa libx11-6 libxext6 libxrender1 libfontconfig1
+            xvfb-run -a python -u test.py
+          else
+            python -u test.py
+          fi
