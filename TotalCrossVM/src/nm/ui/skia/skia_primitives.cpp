@@ -22,6 +22,18 @@ void skia_drawLine(int32 skiaSurface, int32 x1, int32 y1, int32 x2, int32 y2, Pi
     SKIA_TRACE()
     SkCanvas* targetCanvas = skiaGetCanvas(skiaSurface);
     if (!targetCanvas) return;
+    // Integer axis lines include both endpoints. Leave dashed and diagonal
+    // strokes to the existing antialiased path.
+    if ((x1 == x2 || y1 == y2) && !forePaint.getPathEffect()) {
+        SkPaint paint;
+        paint.setColor(skiaColorFromPixel(pixel));
+        const SkScalar left = (SkScalar)(x1 < x2 ? x1 : x2);
+        const SkScalar top = (SkScalar)(y1 < y2 ? y1 : y2);
+        const SkScalar right = (SkScalar)(x1 > x2 ? x1 : x2) + 1;
+        const SkScalar bottom = (SkScalar)(y1 > y2 ? y1 : y2) + 1;
+        targetCanvas->drawRect(SkRect::MakeLTRB(left, top, right, bottom), paint);
+        return;
+    }
     forePaint.setColor(skiaColorFromPixel(pixel));
     targetCanvas->drawLine(x1, y1, x2, y2, forePaint);
 }
@@ -31,8 +43,17 @@ void skia_drawRect(int32 skiaSurface, int32 x, int32 y, int32 w, int32 h, Pixel 
     SKIA_TRACE()
     SkCanvas* targetCanvas = skiaGetCanvas(skiaSurface);
     if (!targetCanvas) return;
-    forePaint.setColor(skiaColorFromPixel(pixel));
-    targetCanvas->drawRect(SkRect::MakeXYWH(x, y, w, h), forePaint);
+    if (w <= 0 || h <= 0) return;
+    SkPaint paint;
+    paint.setColor(skiaColorFromPixel(pixel));
+    SkRect bounds = SkRect::MakeXYWH(x, y, w, h);
+    if (w > 1 && h > 1) {
+        // A one-unit stroke centered on the inset path stays inside the box.
+        bounds.inset(0.5f, 0.5f);
+        paint.setStyle(SkPaint::kStroke_Style);
+        paint.setStrokeWidth(1);
+    }
+    targetCanvas->drawRect(bounds, paint);
 }
 
 void skia_fillRect(int32 skiaSurface, int32 x, int32 y, int32 w, int32 h, Pixel pixel)

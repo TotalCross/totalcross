@@ -752,6 +752,29 @@ int main(int argc, char** argv) {
         return 1;
     }
 
+    skia_setPixel(destination, 3, 3, 0);
+    if (!expectEqual(skia_getPixel(destination, 3, 3), 0, "replace pixel with transparent")) {
+        return 1;
+    }
+    Pixel strokePixels[36] = {};
+    const int strokeSurface = skia_makeBitmap(-1, strokePixels, 6, 6);
+    if (strokeSurface < 0) return 1;
+    skia_drawRect(strokeSurface, 1, 1, 4, 4, 0x80FFFFFF);
+    skia_drawLine(strokeSurface, 3, 2, 2, 2, 0xFFFFFFFF);
+    skia_drawRect(strokeSurface, 2, 3, 1, 1, 0xFFFFFFFF);
+    for (int y = 0; y < 6; ++y) {
+        for (int x = 0; x < 6; ++x) {
+            const bool inside = x >= 1 && x <= 4 && y >= 1 && y <= 4;
+            const bool edge = inside && (x == 1 || x == 4 || y == 1 || y == 4);
+            const bool white = (y == 2 && (x == 2 || x == 3)) || (y == 3 && x == 2);
+            if (!expectEqual(skia_getPixel(strokeSurface, x, y) >> 24,
+                             edge ? 128 : white ? 255 : 0, "integer stroke coverage")) {
+                return 1;
+            }
+        }
+    }
+    skia_deleteBitmap(strokeSurface);
+
     Pixel clippedPixels[16] = {};
     const int clippedDestination = skia_makeBitmap(-1, clippedPixels, 4, 4);
     skia_setClip(clippedDestination, 0, 0, 1, 1);
