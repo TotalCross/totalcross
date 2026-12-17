@@ -3,11 +3,14 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 package tc.tools.converter;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Collections;
+import java.util.List;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -28,7 +31,7 @@ class NativeBridgeGeneratorTest {
         "--strict", "--output", generated.toString(), "--compat", compatibilityFile.toString(), classes.toString()
     });
 
-    NativeBridgeModel.Result model = NativeBridgeModel.fromPaths(java.util.List.of(classes));
+    NativeBridgeModel.Result model = NativeBridgeModel.fromPaths(List.of(classes));
     String registrations = Files.readString(generated.resolve("nativeProcAddressesTC.generated.inc"));
     String header = Files.readString(generated.resolve("NativeMethods.generated.h"));
     String manifest = Files.readString(generated.resolve("native-bridges.json"));
@@ -41,6 +44,36 @@ class NativeBridgeGeneratorTest {
     assertTrue(!header.contains(syncSymbol));
     assertTrue(registrations.contains(coreSymbol));
     assertTrue(manifest.contains("\"module\":\"sync\""));
+  }
+
+  @Test
+  void emitsExplicitCompatibilityBridgeInHeaderAndRegistration(@TempDir Path tempDir) throws Exception {
+    Path classes = tempDir.resolve("classes");
+    writeNativeClass(classes, "totalcross/test/CompatBridgeFixture", "currentNative");
+    NativeBridgeModel.Entry currentEntry = NativeBridgeModel.fromPaths(List.of(classes)).entries.get(0);
+    String bridgeSymbol = "ttC_syntheticCompatBridge_i";
+    Path compatibilityFile = tempDir.resolve("native-bridge-compat.txt");
+    Files.writeString(compatibilityFile, "bridge\t" + bridgeSymbol + "\n");
+    Path nativeSources = Files.createDirectories(tempDir.resolve("native"));
+    Files.writeString(nativeSources.resolve("bridge.c"),
+        "TC_API void " + currentEntry.symbol + "(NMParams p) { (void)p; }\n"
+        + "TC_API void " + bridgeSymbol + "(NMParams p) { (void)p; }\n");
+
+    Path generated = tempDir.resolve("generated");
+    NativeBridgeGenerator.main(new String[] {
+        "--strict", "--output", generated.toString(), "--compat", compatibilityFile.toString(),
+        "--native-source-root", nativeSources.toString(), classes.toString()
+    });
+
+    List<String> header = Files.readAllLines(generated.resolve("NativeMethods.generated.h"));
+    List<String> registrations = Files.readAllLines(generated.resolve("nativeProcAddressesTC.generated.inc"));
+    for (String symbol : List.of(bridgeSymbol, currentEntry.symbol)) {
+      String declaration = "TC_API void " + symbol + "(NMParams p);";
+      String registration = "htPutPtr(&htNativeProcAddresses, hashCode(\"" + symbol + "\"), &" + symbol + ");";
+      assertEquals(1, Collections.frequency(header, declaration), declaration);
+      assertEquals(1, Collections.frequency(registrations, registration), registration);
+    }
+    assertEquals(1, registrations.stream().filter(line -> line.contains(bridgeSymbol)).count());
   }
 
   @Test
@@ -72,7 +105,7 @@ class NativeBridgeGeneratorTest {
   void strictGenerationRejectsPrototypeWithoutNativeDefinition(@TempDir Path tempDir) throws Exception {
     Path classes = tempDir.resolve("classes");
     writeNativeClass(classes, "totalcross/test/MissingNativeFixture", "missingNative");
-    NativeBridgeModel.Entry entry = NativeBridgeModel.fromPaths(java.util.List.of(classes)).entries.get(0);
+    NativeBridgeModel.Entry entry = NativeBridgeModel.fromPaths(List.of(classes)).entries.get(0);
     Path nativeSources = tempDir.resolve("native");
     Files.createDirectories(nativeSources);
     Files.writeString(nativeSources.resolve("prototype.h"),
