@@ -37,6 +37,11 @@ public class SemaphoreWakeLatencySmokeApp extends MainWindow {
   }
 
   private static int verifyMultipleWaiters() {
+    verifyMultipleWaiters(false);
+    return verifyMultipleWaiters(true);
+  }
+
+  private static int verifyMultipleWaiters(boolean burst) {
     final int waiterCount = 3;
     Semaphore tested = new Semaphore(0);
     Semaphore ready = new Semaphore(0);
@@ -53,9 +58,18 @@ public class SemaphoreWakeLatencySmokeApp extends MainWindow {
       throw new IllegalStateException("native diagnostics confirmed " + confirmed
           + " of " + waiterCount + " concurrent waiters");
     }
-    for (int i = 0; i < waiters.length; i++) {
-      tested.release();
-      completed.acquireUninterruptibly();
+    if (burst) {
+      // Auto-reset Event signals can coalesce when releases arrive in a burst.
+      for (int i = 0; i < waiters.length; i++) tested.release();
+      for (int i = 0; i < waiters.length; i++) completed.acquireUninterruptibly();
+    } else {
+      for (int i = 0; i < waiters.length; i++) {
+        tested.release();
+        completed.acquireUninterruptibly();
+      }
+    }
+    if (tested.tryAcquire()) {
+      throw new IllegalStateException("unexpected permit after concurrent waiters completed");
     }
     for (int i = 0; i < waiters.length; i++) {
       if (waiters[i].failure != null) {

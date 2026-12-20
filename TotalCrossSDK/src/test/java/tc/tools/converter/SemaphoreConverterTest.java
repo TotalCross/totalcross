@@ -178,6 +178,44 @@ class SemaphoreConverterTest {
     assertTrue(cmake.contains("nm/util/concurrent_Semaphore.c"));
   }
 
+  @Test
+  void windowsConditionBackendKeepsEventDiagnosticsIsolated() throws Exception {
+    Path vmRoot = Path.of("..", "TotalCrossVM");
+    String cmake = Files.readString(vmRoot.resolve("CMakeLists.txt"));
+    String thread = Files.readString(vmRoot.resolve("src/tcvm/tcthread.h"));
+    String implementation = Files.readString(vmRoot.resolve("src/nm/util/concurrent_Semaphore.c"));
+    String capability = "TC_WINDOWS_NATIVE_CONDITION_VARIABLE";
+    String event = "TC_THREAD_CONDITION_USES_EVENT";
+
+    assertTrue(cmake.contains("option(" + capability
+        + "\n  \"Use native Windows condition variables\"\n  ${TC_TARGET_WINDOWS}\n)"));
+    assertTrue(cmake.contains("if(TC_TARGET_WINCE)\n  set(" + capability
+        + " OFF CACHE BOOL \"Use native Windows condition variables\" FORCE)\nendif()"));
+    assertTrue(cmake.contains("if(TC_TARGET_WINDOWS AND NOT TC_TARGET_WINCE AND " + capability
+        + ")\n  target_compile_definitions(tcvm PRIVATE " + capability + "=1)\nendif()"));
+
+    int nativeStart = thread.indexOf("#if defined(" + capability + ") && !defined(WINCE) && !defined(_WIN32_WCE)");
+    int fallback = thread.indexOf("#else\n #define " + event + " 1", nativeStart);
+    assertTrue(nativeStart >= 0 && fallback > nativeStart);
+    String nativeBranch = thread.substring(nativeStart, fallback);
+    assertTrue(nativeBranch.contains("InitializeConditionVariable("));
+    assertTrue(nativeBranch.contains("SleepConditionVariableCS((condition), (mutex), INFINITE)"));
+    assertTrue(nativeBranch.contains("WakeConditionVariable("));
+    assertFalse(nativeBranch.contains("WAIT_THREAD_CONDITION_WITH_DIAGNOSTIC"));
+    assertTrue(thread.substring(fallback).contains("#if defined(" + DIAGNOSTIC_FLAG
+        + ")\n #define WAIT_THREAD_CONDITION_WITH_DIAGNOSTIC"));
+
+    String eventGuard = "#if defined(" + event + ")\n";
+    String diagnosticEventGuard = "#if defined(" + DIAGNOSTIC_FLAG + ") && defined(" + event + ")\n";
+    assertTrue(implementation.contains(diagnosticEventGuard + "typedef struct SemaphoreDiagnosticWaiter"));
+    assertTrue(implementation.contains(eventGuard + "   SemaphoreDiagnosticWaiter *diagnosticWaiters;"));
+    assertTrue(implementation.contains(diagnosticEventGuard + "      SemaphoreDiagnosticWaiter diagnosticWaiter;"));
+    assertTrue(implementation.contains(eventGuard + "   for (;;)\n   {\n      SemaphoreDiagnosticWaiter *waiter;"));
+    assertTrue(implementation.contains("signalNextSemaphoreWaiter(SemaphoreState *state)\n{\n" + eventGuard));
+    assertTrue(implementation.contains("initializeSemaphoreCondition(&state->diagnosticCondition)"));
+    assertTrue(implementation.contains("initializeSemaphoreCondition(&state->condition)"));
+  }
+
   private static void assertMappedCall(String call, boolean supported) {
     int descriptorStart = call.indexOf('(');
     String name = call.substring(0, descriptorStart);
