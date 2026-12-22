@@ -2629,6 +2629,11 @@ public final class Graphics {
     return ax1 < bx2 && bx1 < ax2 && ay1 < by2 && by1 < ay2;
   }
 
+  // The interpolators carry RGB in 16.16 fixed point. Keep the surface alpha on every scanline.
+  private int gradientPixel(int red, int green, int blue) {
+    return alpha | (red & 0xFF0000) | ((green >> 8) & 0x00FF00) | ((blue >> 16) & 0xFF);
+  }
+
   /////////////////////////////////////////////////////////////////////////////////////////////
   // took from gd 2.0.1 beta (http://www.boutell.com/gd/manual2.0.html) from Thomas Boutell
   private void fillPolygon(int[] xPoints1, int[] yPoints1, int base1, int nPoints1, int c1, int c2, boolean gradient) {
@@ -2716,7 +2721,7 @@ public final class Graphics {
       }
       if (n >= 2) {
         if (gradient) {
-          c = (red & 0xFF0000) | ((green >> 8) & 0x00FF00) | ((blue >> 16) & 0xFF);
+          c = gradientPixel(red, green, blue);
           red += redInc;
           green += greenInc;
           blue += blueInc;
@@ -3099,7 +3104,7 @@ public final class Graphics {
 
     while (d2 < 0) { // til slope = -1
       if (gradient) {
-        c = (red & 0xFF0000) | ((green >> 8) & 0x00FF00) | ((blue >> 16) & 0xFF);
+        c = gradientPixel(red, green, blue);
         red += redInc;
         green += greenInc;
         blue += blueInc;
@@ -3129,7 +3134,7 @@ public final class Graphics {
 
     do { // rest of top right quadrant
       if (gradient) {
-        c = (red & 0xFF0000) | ((green >> 8) & 0x00FF00) | ((blue >> 16) & 0xFF);
+        c = gradientPixel(red, green, blue);
         red += redInc;
         green += greenInc;
         blue += blueInc;

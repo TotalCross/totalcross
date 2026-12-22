@@ -65,6 +65,14 @@ void skia_drawText(int32 skiaSurface, const void *text, int32 chrCount, double x
     targetCanvas->drawTextBlob(SkTextBlob::MakeFromText(text,chrCount,skFont,SkTextEncoding::kUTF16),x0,y0,backPaint);
 }
 
+// Shader colors already carry alpha. Do not modulate it with a previous draw's paint.
+static SkPaint gradientPaint()
+{
+    SkPaint paint(backPaint);
+    paint.setAlpha(255);
+    return paint;
+}
+
 void skia_ellipseDrawAndFill(int32 skiaSurface, int32 xc, int32 yc, int32 rx, int32 ry, Pixel pc1, Pixel pc2, int32 fill, int32 gradient)
 {
     SKIA_TRACE()
@@ -72,17 +80,16 @@ void skia_ellipseDrawAndFill(int32 skiaSurface, int32 xc, int32 yc, int32 rx, in
     if (!targetCanvas) return;
     if (fill != 0) {
         if (gradient != 0) {
-            SkPoint points[3] = {
+            SkPoint points[2] = {
                     SkPoint::Make(xc, yc - ry),
-                    SkPoint::Make(xc, yc + ry),
-                    SkPoint::Make(xc, yc + ry * 2)
+                    SkPoint::Make(xc, yc + ry)
             };
             SkColor colors[3] = {skiaColorFromPixel(pc2), skiaColorFromPixel(pc1), skiaColorFromPixel(pc2)};
-            backPaint.setShader(SkGradientShader::MakeLinear(
+            SkPaint paint = gradientPaint();
+            paint.setShader(SkGradientShader::MakeLinear(
                     points, colors, nullptr, 3,
                     SkTileMode::kClamp, 0, nullptr));
-            targetCanvas->drawOval(SkRect::MakeXYWH(xc - rx, yc - ry, rx * 2, ry * 2), backPaint);
-            backPaint.setShader(nullptr);
+            targetCanvas->drawOval(SkRect::MakeXYWH(xc - rx, yc - ry, rx * 2, ry * 2), paint);
         } else {
             backPaint.setColor(skiaColorFromPixel(pc2));
             targetCanvas->drawOval(SkRect::MakeXYWH(xc - rx, yc - ry, rx * 2, ry * 2), backPaint);
@@ -132,7 +139,7 @@ void skia_fillPolygon(int32 skiaSurface, int32 *xPoints, int32 *yPoints, int32 n
     if (!targetCanvas) return;
     SkPath path = _skia_makePath(xPoints, yPoints, nPoints);
 
-    backPaint.setColor(skiaColorFromPixel(c1));
+    SkPaint paint = gradientPaint();
     if (gradient != 0) {
         int32 minY, maxY;
         _skia_getPathBounds(xPoints, yPoints, nPoints, &minY, &maxY);
@@ -141,18 +148,16 @@ void skia_fillPolygon(int32 skiaSurface, int32 *xPoints, int32 *yPoints, int32 n
                 SkPoint::Make(xPoints[0], maxY),
         };
         SkColor colors[2] = {skiaColorFromPixel(c1), skiaColorFromPixel(c2)};
-        backPaint.setShader(SkGradientShader::MakeLinear(
+        paint.setShader(SkGradientShader::MakeLinear(
                 points, colors, nullptr, 2,
                 SkTileMode::kClamp, 0, nullptr));
+    } else {
+        paint.setColor(skiaColorFromPixel(c1));
     }
 
     targetCanvas->translate(tx, ty);
-    targetCanvas->drawPath(path, backPaint);
+    targetCanvas->drawPath(path, paint);
     targetCanvas->translate(-tx, -ty);
-
-    if (gradient != 0) {
-        backPaint.setShader(nullptr);
-    }
 }
 
 // Adapted from SkPathPriv::CreateDrawArcPath
@@ -200,28 +205,31 @@ void skia_arcPiePointDrawAndFill(int32 skiaSurface, int32 xc, int32 yc, int32 rx
 {
     double start = -startAngle;
     double sweepAngle = -(endAngle - startAngle);
+    // TotalCross sweeps counterclockwise across zero, e.g. 270 to 90 is the right half.
+    if (gradient && sweepAngle > 0 && sweepAngle < 360) sweepAngle -= 360;
+    if (gradient && sweepAngle == 0) return;
     const bool usePie = pie != 0;
     SKIA_TRACE()
     SkCanvas* targetCanvas = skiaGetCanvas(skiaSurface);
     if (!targetCanvas) return;
     if (fill != 0) {
-        backPaint.setColor(skiaColorFromPixel(c2));
         if (gradient != 0) {
             SkPath arcPath = _skia_makeArcPath(SkRect::MakeXYWH(xc - rx, yc - ry, rx * 2, ry * 2), start, sweepAngle, usePie);
             SkRect r = arcPath.computeTightBounds();
 
             SkPoint points[2] = {
                 SkPoint::Make(r.centerX(), r.y()),
-                SkPoint::Make(r.centerX(), r.y() + r.height() * 2)
+                SkPoint::Make(r.centerX(), r.bottom())
             };
             SkColor colors[2] = {skiaColorFromPixel(c), skiaColorFromPixel(c2)};
-            backPaint.setShader(SkGradientShader::MakeLinear(
-                    points, colors, nullptr, 3,
+            SkPaint paint = gradientPaint();
+            paint.setShader(SkGradientShader::MakeLinear(
+                    points, colors, nullptr, 2,
                     SkTileMode::kClamp, 0, nullptr));
 
-            targetCanvas->drawPath(arcPath, backPaint);
-            backPaint.setShader(nullptr);
+            targetCanvas->drawPath(arcPath, paint);
         } else {
+            backPaint.setColor(skiaColorFromPixel(c2));
             targetCanvas->drawArc(SkRect::MakeXYWH(xc - rx, yc - ry, rx * 2, ry * 2), start, sweepAngle, usePie, backPaint);
             forePaint.setColor(skiaColorFromPixel(c));
             SkScalar strokeWidth = forePaint.getStrokeWidth();
@@ -263,19 +271,19 @@ void skia_drawRoundGradient(int32 skiaSurface, int32 startX, int32 startY, int32
     SkPoint points[2];
     if (vertical != 0) {
         points[0] = SkPoint::Make(startX, startY);
-        points[1] = SkPoint::Make(startX, startY + h * 2);
+        points[1] = SkPoint::Make(startX, endY);
     } else {
         points[0] = SkPoint::Make(startX, startY);
-        points[1] = SkPoint::Make(startX + w * 2, startY);
+        points[1] = SkPoint::Make(endX, startY);
     }
 
     SkColor colors[2] = {
         skiaColorFromPixel(static_cast<Pixel>(startColor)),
         skiaColorFromPixel(static_cast<Pixel>(endColor))};
-    backPaint.setShader(SkGradientShader::MakeLinear(
-            points, colors, nullptr, 3,
+    SkPaint paint = gradientPaint();
+    paint.setShader(SkGradientShader::MakeLinear(
+            points, colors, nullptr, 2,
             SkTileMode::kClamp, 0, nullptr));
 
-    targetCanvas->drawRRect(SkRRect::MakeRectXY(SkRect::MakeXYWH(startX, startY, w, h), topLeftRadius, topLeftRadius), backPaint);
-    backPaint.setShader(nullptr);
+    targetCanvas->drawRRect(SkRRect::MakeRectXY(SkRect::MakeXYWH(startX, startY, w, h), topLeftRadius, topLeftRadius), paint);
 }
