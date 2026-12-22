@@ -934,7 +934,7 @@ public final class Graphics {
   public void drawText(String text, int x, int y, int justifyWidth, boolean shadow, int shadowColor) {
     if (shadow) {
       int old = foreColor;
-      foreColor = shadowColor | alpha;
+      foreColor = shadowColor & 0xFFFFFF;
       drawText(text, x - 1, y - 1, justifyWidth);
       drawText(text, x + 1, y - 1, justifyWidth);
       drawText(text, x + 1, y + 1, justifyWidth);
@@ -1937,14 +1937,14 @@ public final class Graphics {
     int y1 = y + 1;
     int x2 = x + width - 1;
     int y2 = y + height - 1;
-    foreColor = topColor | alpha;
-    drawLine(x1, y, x2 - 1, y, foreColor);
-    foreColor = rightColor | alpha;
-    drawLine(x2, y1, x2, y2 - 1, foreColor);
-    foreColor = bottomColor | alpha;
-    drawLine(x1, y2, x2 - 1, y2, foreColor);
-    foreColor = leftColor | alpha;
-    drawLine(x, y1, x, y2 - 1, foreColor);
+    foreColor = topColor & 0xFFFFFF;
+    drawLine(x1, y, x2 - 1, y, foreColor | alpha);
+    foreColor = rightColor & 0xFFFFFF;
+    drawLine(x2, y1, x2, y2 - 1, foreColor | alpha);
+    foreColor = bottomColor & 0xFFFFFF;
+    drawLine(x1, y2, x2 - 1, y2, foreColor | alpha);
+    foreColor = leftColor & 0xFFFFFF;
+    drawLine(x, y1, x, y2 - 1, foreColor | alpha);
   }
 
   /**
@@ -1977,33 +1977,22 @@ public final class Graphics {
    */
   public void fillShadedRect(int x, int y, int width, int height, boolean invert, boolean rotate, int c1, int c2,
       int factor) {
-    int dim = rotate ? width : height, dim0 = dim;
-    int y0 = rotate ? x : y;
-    int hh = rotate ? x + dim : y + dim;
-    dim <<= 16;
-    if (dim0 == 0) {
+    int dim = rotate ? width : height;
+    if (width <= 0 || height <= 0) {
       return;
     }
-    int inc = dim / dim0;
-    int lineS = (inc >> 16) + 1;
-    int line0 = 0;
-    int lastF = -1;
-    // now paint the shaded area
-    for (int c = 0; line0 < dim; c++, line0 += inc) {
-      int i = c >= dim0 ? dim0 - 1 : c;
-      int f = (invert ? dim0 - 1 - i : i) * factor / dim0;
-      if (f != lastF) {
-        backColor = Color.interpolate(c1, c2, lastF = f) | alpha;
+    // A two-pixel band at a one-pixel stride composites the interior twice.
+    int lastF = 0;
+    for (int i = 0; i < dim; i++) {
+      int f = (invert ? dim - 1 - i : i) * factor / dim;
+      if (i == 0 || f != lastF) {
+        lastF = f;
+        backColor = Color.interpolate(c1, c2, f) & 0xFFFFFF;
       }
-      int yy = y0 + (line0 >> 16);
-      int k = hh - yy;
-      if (k > lineS) {
-        k = lineS;
-      }
-      if (!rotate) {
-        fillRect(x, yy, width, k);
+      if (rotate) {
+        fillRect(x + i, y, 1, height);
       } else {
-        fillRect(yy, y, k, height);
+        fillRect(x, y + i, width, 1);
       }
     }
   }
@@ -2028,7 +2017,6 @@ public final class Graphics {
   public void draw3dRect(int x, int y, int width, int height, byte type, boolean yMirror, boolean simple,
       int[] fourColors) {
     if (type == R3D_FILL) {
-      backColor = backColor | alpha;
       fillRect(x, y, width, height);
     } else if (type == R3D_SHADED) {
       boolean menu = simple; // is menu?
@@ -2041,7 +2029,7 @@ public final class Graphics {
     } else {
       switch (Settings.uiStyle) {
       case Settings.Flat:
-        foreColor = fourColors[2] | alpha;
+        foreColor = fourColors[2] & 0xFFFFFF;
         switch (type) {
         case R3D_CHECK:
           drawRect(x, y, width, height);
@@ -2050,7 +2038,7 @@ public final class Graphics {
           drawRect(x, y, x + width, y + height);
           break;
         case R3D_LOWERED:
-          backColor = fourColors[1] | alpha; // dont move it from here!
+          backColor = fourColors[1] & 0xFFFFFF; // dont move it from here!
           fillRect(x, y, width, height);
         case R3D_RAISED:
           drawRect(x, y, width, height);
@@ -2061,10 +2049,10 @@ public final class Graphics {
       case Settings.Android:
       case Settings.Vista:
       case Settings.Material:
-        foreColor = fourColors[2] | alpha;
+        foreColor = fourColors[2] & 0xFFFFFF;
         switch (type) {
         case R3D_CHECK:
-          foreColor = fourColors[0] | alpha;
+          foreColor = fourColors[0] & 0xFFFFFF;
           drawRect(x, y, width, height);
           break;
         case R3D_EDIT:
@@ -2115,8 +2103,8 @@ public final class Graphics {
    * @see #ARROW_UP
    */
   public void drawArrow(int x, int y, int h, byte type, boolean pressed, int foreColor) {
-    foreColor |= alpha;
-    this.foreColor = foreColor;
+    this.foreColor = foreColor & 0xFFFFFF;
+    foreColor = this.foreColor | alpha;
     if (pressed) {
       x++;
       y++;
@@ -3565,7 +3553,7 @@ public final class Graphics {
     }
 
     // text
-    backColor = titleColor | alpha;
+    backColor = titleColor & 0xFFFFFF;
     fillRect(x1l, ty, x2r - x1l, 7 - t0);
     ty += 7 - t0; // corners
     fillRect(rectX1, ty, rectW, titleH);
@@ -3576,7 +3564,7 @@ public final class Graphics {
           interpolate(borderColorR, borderColorG, borderColorB, titleColorR, titleColorG, titleColorB, 64));
     }
     // body
-    backColor = bodyColor | alpha;
+    backColor = bodyColor & 0xFFFFFF;
     fillRect(rectX1, ty, rectW, bodyH);
     ty += bodyH;
     // separator
@@ -3587,7 +3575,7 @@ public final class Graphics {
       footerH--;
     }
     // footer
-    backColor = footerColor | alpha;
+    backColor = footerColor & 0xFFFFFF;
     fillRect(rectX1, ty, rectW, footerH);
     ty += footerH; // non-corners
     fillRect(x1l, ty, x2r - x1l, 7 - t0); // corners
@@ -3608,65 +3596,59 @@ public final class Graphics {
     if (!translateAndClip(x, y, w, h)) {
       return;
     }
-    int[] results = translateAndClipResults;
-    int startX = results[0];
-    int startY = results[1];
-    int endX = startX + results[2];
-    int endY = startY + results[3];
-    int numSteps = Math.max(1, Math.min((endY - startY) / 2, (endX - startX) / 2)); // guich@tc110_11: support horizontal gradient - guich@gc114_41: prevent div by 0 if numsteps is 0
-    int startRed = (startColor >> 16) & 0xFF;
-    int startGreen = (startColor >> 8) & 0xFF;
-    int startBlue = startColor & 0xFF;
-    int endRed = (endColor >> 16) & 0xFF;
-    int endGreen = (endColor >> 8) & 0xFF;
-    int endBlue = endColor & 0xFF;
-    int redInc = (((endRed - startRed) * 2) << 16) / numSteps;
-    int greenInc = (((endGreen - startGreen) * 2) << 16) / numSteps;
-    int blueInc = (((endBlue - startBlue) * 2) << 16) / numSteps;
-    int red = startRed << 16;
-    int green = startGreen << 16;
-    int blue = startBlue << 16;
-    for (int i = 0; i < numSteps; i++) {
-      int rr = (red + i * redInc >> 16) & 0xFFFFFF;
-      if (rr > endRed) {
-        rr = endRed;
+    // Keep the original geometry. fillRect already translates and clips each span.
+    int steps = Math.max(1, Math.min(w, h) / 2);
+    int savedBack = backColor;
+    for (int i = 0; i < (Math.min(w, h) + 1) / 2; i++) {
+      int width = w - 2 * i, height = h - 2 * i;
+      int face = shadeColor(startColor, endColor, i, steps);
+      foreColor = shadeColor(startColor, endColor, Math.max(0, i - 8), steps);
+      // Split each ring into disjoint spans. Corners belong to the horizontal edges.
+      int corner = i / 8;
+      shadeEdge(x + i, y + i, width, corner + 1, face, false);
+      if (height > 1) {
+        shadeEdge(x + i, y + h - i - 1, width, corner + 1, face, false);
       }
-      int gg = (green + i * greenInc >> 16) & 0xFFFFFF;
-      if (gg > endGreen) {
-        gg = endGreen;
+      if (height > 2) {
+        shadeEdge(x + i, y + i + 1, height - 2, corner, face, true);
+        if (width > 1) {
+          shadeEdge(x + w - i - 1, y + i + 1, height - 2, corner, face, true);
+        }
       }
-      int bb = (blue + i * blueInc >> 16) & 0xFFFFFF;
-      if (bb > endBlue) {
-        bb = endBlue;
-      }
-      foreColor = (rr << 16) | (gg << 8) | bb | alpha;
-      int sx = startX + i, sy = startY + i;
-      drawRect(sx, sy, endX - i - sx, endY - i - sy);
-      int ii = i - 8;
-      rr = (red + ii * redInc >> 16) & 0xFFFFFF;
-      if (rr > endRed) {
-        rr = endRed;
-      }
-      gg = (green + ii * greenInc >> 16) & 0xFFFFFF;
-      if (gg > endGreen) {
-        gg = endGreen;
-      }
-      bb = (blue + ii * blueInc >> 16) & 0xFFFFFF;
-      if (bb > endBlue) {
-        bb = endBlue;
-      }
-      foreColor = (rr << 16) | (gg << 8) | bb | alpha;
-      int i2 = i / 8;
-      drawLine(sx - i2, sy + i2, sx + i2, sy - i2);
-      sx = endX - i;
-      drawLine(sx - i2, sy - i2, sx + i2, sy + i2);
-      sy = endY - i;
-      drawLine(sx - i2, sy + i2, sx + i2, sy - i2);
-      sx = startX + i;
-      drawLine(sx - i2, sy - i2, sx + i2, sy + i2);
     }
+    backColor = savedBack;
     if (Settings.screenBPP < 24) {
-      dither(startX, startY, endX - startX, endY - startY);
+      dither(x, y, w, h);
+    }
+  }
+
+  private static int shadeColor(int start, int end, int index, int steps) {
+    int n = Math.min(steps, index * 2);
+    int r = (start >> 16) & 255, g = (start >> 8) & 255, b = start & 255;
+    r += (((end >> 16) & 255) - r) * n / steps;
+    g += (((end >> 8) & 255) - g) * n / steps;
+    b += ((end & 255) - b) * n / steps;
+    return (r << 16) | (g << 8) | b;
+  }
+
+  private void shadeEdge(int x, int y, int length, int corner, int face, boolean vertical) {
+    if (corner == 0 || corner * 2 >= length || face == foreColor) {
+      backColor = corner == 0 ? face : foreColor;
+      fillRect(x, y, vertical ? 1 : length, vertical ? length : 1);
+      return;
+    }
+    backColor = foreColor;
+    int offset = length - corner;
+    if (vertical) {
+      fillRect(x, y, 1, corner);
+      fillRect(x, y + offset, 1, corner);
+      backColor = face;
+      fillRect(x, y + corner, 1, length - 2 * corner);
+    } else {
+      fillRect(x, y, corner, 1);
+      fillRect(x + offset, y, corner, 1);
+      backColor = face;
+      fillRect(x + corner, y, length - 2 * corner, 1);
     }
   }
 
