@@ -88,16 +88,29 @@ TC_API void tugG_create_g(NMParams p) // totalcross/ui/gfx/Graphics native prote
    createGfxSurface(w, h, g, stype);
 }
 //////////////////////////////////////////////////////////////////////////
+// Image primitives take opacity from Graphics, even when a previous helper
+// left high bits in the color. Keep the existing screen and text paths.
+static Pixel shapePixel(TCObject g, int32 rgb)
+{
+   int32 alpha = Graphics_isImageSurface(g) ? Graphics_alpha(g) : (int32)0xFF000000;
+   int32 argb = (rgb & 0x00FFFFFF) | alpha;
+#ifdef SKIA_H
+   return (Pixel)argb;
+#else
+   return makePixelARGB(argb);
+#endif
+}
+
 TC_API void tugG_drawEllipse_iiii(NMParams p) // totalcross/ui/gfx/Graphics native public void drawEllipse(int xc, int yc, int rx, int ry);
 {
    TCObject g = p->obj[0];
-   ellipseDrawAndFill(p->currentContext, g, p->i32[0], p->i32[1], p->i32[2], p->i32[3], Graphics_forePixel(g), Graphics_forePixel(g), false, false);
+   ellipseDrawAndFill(p->currentContext, g, p->i32[0], p->i32[1], p->i32[2], p->i32[3], shapePixel(g, Graphics_foreColor(g)), shapePixel(g, Graphics_foreColor(g)), false, false);
 }
 //////////////////////////////////////////////////////////////////////////
 TC_API void tugG_fillEllipse_iiii(NMParams p) // totalcross/ui/gfx/Graphics native public void fillEllipse(int xc, int yc, int rx, int ry);
 {
    TCObject g = p->obj[0];
-   ellipseDrawAndFill(p->currentContext, g, p->i32[0], p->i32[1], p->i32[2], p->i32[3], Graphics_backPixel(g), Graphics_backPixel(g), true, false);
+   ellipseDrawAndFill(p->currentContext, g, p->i32[0], p->i32[1], p->i32[2], p->i32[3], shapePixel(g, Graphics_backColor(g)), shapePixel(g, Graphics_backColor(g)), true, false);
 }
 //////////////////////////////////////////////////////////////////////////
 TC_API void tugG_fillEllipseGradient_iiii(NMParams p) // totalcross/ui/gfx/Graphics native public void fillEllipseGradient(int xc, int yc, int rx, int ry);
@@ -109,19 +122,19 @@ TC_API void tugG_fillEllipseGradient_iiii(NMParams p) // totalcross/ui/gfx/Graph
 TC_API void tugG_drawArc_iiidd(NMParams p) // totalcross/ui/gfx/Graphics native public void drawArc(int xc, int yc, int r, double startAngle, double endAngle);
 {
    TCObject g = p->obj[0];
-   arcPiePointDrawAndFill(p->currentContext, g, p->i32[0], p->i32[1], p->i32[2], p->i32[2], p->dbl[0], p->dbl[1], Graphics_forePixel(g), Graphics_forePixel(g), false, false, false);
+   arcPiePointDrawAndFill(p->currentContext, g, p->i32[0], p->i32[1], p->i32[2], p->i32[2], p->dbl[0], p->dbl[1], shapePixel(g, Graphics_foreColor(g)), shapePixel(g, Graphics_foreColor(g)), false, false, false);
 }
 //////////////////////////////////////////////////////////////////////////
 TC_API void tugG_drawPie_iiidd(NMParams p) // totalcross/ui/gfx/Graphics native public void drawPie(int xc, int yc, int r, double startAngle, double endAngle);
 {
    TCObject g = p->obj[0];
-   arcPiePointDrawAndFill(p->currentContext, g, p->i32[0], p->i32[1], p->i32[2], p->i32[2], p->dbl[0], p->dbl[1], Graphics_forePixel(g), Graphics_forePixel(g), false, true, false);
+   arcPiePointDrawAndFill(p->currentContext, g, p->i32[0], p->i32[1], p->i32[2], p->i32[2], p->dbl[0], p->dbl[1], shapePixel(g, Graphics_foreColor(g)), shapePixel(g, Graphics_foreColor(g)), false, true, false);
 }
 //////////////////////////////////////////////////////////////////////////
 TC_API void tugG_fillPie_iiidd(NMParams p) // totalcross/ui/gfx/Graphics native public void fillPie(int xc, int yc, int r, double startAngle, double endAngle);
 {
    TCObject g = p->obj[0];
-   arcPiePointDrawAndFill(p->currentContext, g, p->i32[0], p->i32[1], p->i32[2], p->i32[2], p->dbl[0], p->dbl[1], Graphics_forePixel(g), Graphics_backPixel(g), true, true, false);
+   arcPiePointDrawAndFill(p->currentContext, g, p->i32[0], p->i32[1], p->i32[2], p->i32[2], p->dbl[0], p->dbl[1], shapePixel(g, Graphics_foreColor(g)), shapePixel(g, Graphics_backColor(g)), true, true, false);
 }
 //////////////////////////////////////////////////////////////////////////
 TC_API void tugG_fillPieGradient_iiidd(NMParams p) // totalcross/ui/gfx/Graphics native public void fillPieGradient(int xc, int yc, int r, double startAngle, double endAngle);
@@ -133,19 +146,19 @@ TC_API void tugG_fillPieGradient_iiidd(NMParams p) // totalcross/ui/gfx/Graphics
 TC_API void tugG_drawEllipticalArc_iiiidd(NMParams p) // totalcross/ui/gfx/Graphics native public void drawEllipticalArc(int xc, int yc, int rx, int ry, double startAngle, double endAngle);
 {
    TCObject g = p->obj[0];
-   arcPiePointDrawAndFill(p->currentContext, g, p->i32[0], p->i32[1], p->i32[2], p->i32[3], p->dbl[0], p->dbl[1], Graphics_forePixel(g), Graphics_forePixel(g), false, false, false);
+   arcPiePointDrawAndFill(p->currentContext, g, p->i32[0], p->i32[1], p->i32[2], p->i32[3], p->dbl[0], p->dbl[1], shapePixel(g, Graphics_foreColor(g)), shapePixel(g, Graphics_foreColor(g)), false, false, false);
 }
 //////////////////////////////////////////////////////////////////////////
 TC_API void tugG_drawEllipticalPie_iiiidd(NMParams p) // totalcross/ui/gfx/Graphics native public void drawEllipticalPie(int xc, int yc, int rx, int ry, double startAngle, double endAngle);
 {
    TCObject g = p->obj[0];
-   arcPiePointDrawAndFill(p->currentContext, g, p->i32[0], p->i32[1], p->i32[2], p->i32[3], p->dbl[0], p->dbl[1], Graphics_forePixel(g), Graphics_forePixel(g), false, true, false);
+   arcPiePointDrawAndFill(p->currentContext, g, p->i32[0], p->i32[1], p->i32[2], p->i32[3], p->dbl[0], p->dbl[1], shapePixel(g, Graphics_foreColor(g)), shapePixel(g, Graphics_foreColor(g)), false, true, false);
 }
 //////////////////////////////////////////////////////////////////////////
 TC_API void tugG_fillEllipticalPie_iiiidd(NMParams p) // totalcross/ui/gfx/Graphics native public void fillEllipticalPie(int xc, int yc, int rx, int ry, double startAngle, double endAngle);
 {
    TCObject g = p->obj[0];
-   arcPiePointDrawAndFill(p->currentContext, g, p->i32[0], p->i32[1], p->i32[2], p->i32[3], p->dbl[0], p->dbl[1], Graphics_forePixel(g), Graphics_backPixel(g), true, true, false);
+   arcPiePointDrawAndFill(p->currentContext, g, p->i32[0], p->i32[1], p->i32[2], p->i32[3], p->dbl[0], p->dbl[1], shapePixel(g, Graphics_foreColor(g)), shapePixel(g, Graphics_backColor(g)), true, true, false);
 }
 //////////////////////////////////////////////////////////////////////////
 TC_API void tugG_fillEllipticalPieGradient_i(NMParams p) // totalcross/ui/gfx/Graphics native public void fillEllipticalPieGradient(int xc, int yc, int rx, int ry, double startAngle, double endAngle);
@@ -157,13 +170,13 @@ TC_API void tugG_fillEllipticalPieGradient_i(NMParams p) // totalcross/ui/gfx/Gr
 TC_API void tugG_drawCircle_iii(NMParams p) // totalcross/ui/gfx/Graphics native public void drawCircle(int xc, int yc, int r);
 {
    TCObject g = p->obj[0];
-   ellipseDrawAndFill(p->currentContext, g, p->i32[0], p->i32[1], p->i32[2], p->i32[2], Graphics_forePixel(g), Graphics_forePixel(g), false, false);
+   ellipseDrawAndFill(p->currentContext, g, p->i32[0], p->i32[1], p->i32[2], p->i32[2], shapePixel(g, Graphics_foreColor(g)), shapePixel(g, Graphics_foreColor(g)), false, false);
 }
 //////////////////////////////////////////////////////////////////////////
 TC_API void tugG_fillCircle_iii(NMParams p) // totalcross/ui/gfx/Graphics native public void fillCircle(int xc, int yc, int r);
 {
    TCObject g = p->obj[0];
-   ellipseDrawAndFill(p->currentContext, g, p->i32[0], p->i32[1], p->i32[2], p->i32[2], Graphics_backPixel(g), Graphics_backPixel(g), true, false);
+   ellipseDrawAndFill(p->currentContext, g, p->i32[0], p->i32[1], p->i32[2], p->i32[2], shapePixel(g, Graphics_backColor(g)), shapePixel(g, Graphics_backColor(g)), true, false);
 }
 //////////////////////////////////////////////////////////////////////////
 TC_API void tugG_fillCircleGradient_iii(NMParams p) // totalcross/ui/gfx/Graphics native public void fillCircleGradient(int xc, int yc, int r);
@@ -181,13 +194,13 @@ TC_API void tugG_getPixel_ii(NMParams p) // totalcross/ui/gfx/Graphics native pu
 TC_API void tugG_setPixel_ii(NMParams p) // totalcross/ui/gfx/Graphics native public void setPixel(int x, int y);
 {
    TCObject g = p->obj[0];
-   setPixel(p->currentContext, g, p->i32[0], p->i32[1], Graphics_forePixel(g));
+   setPixel(p->currentContext, g, p->i32[0], p->i32[1], shapePixel(g, Graphics_foreColor(g)));
 }
 //////////////////////////////////////////////////////////////////////////
 TC_API void tugG_drawLine_iiii(NMParams p) // totalcross/ui/gfx/Graphics native public void drawLine(int ax, int ay, int bx, int by);
 {
    TCObject g = p->obj[0];
-   drawLine(p->currentContext, g, p->i32[0], p->i32[1], p->i32[2], p->i32[3], Graphics_forePixel(g));
+   drawLine(p->currentContext, g, p->i32[0], p->i32[1], p->i32[2], p->i32[3], shapePixel(g, Graphics_foreColor(g)));
 }
 //////////////////////////////////////////////////////////////////////////
 TC_API void tugG_drawLine_iiiii(NMParams p) // totalcross/ui/gfx/Graphics native public void drawLine(int ax, int ay, int bx, int by, int c);
@@ -205,13 +218,13 @@ TC_API void tugG_drawDots_iiii(NMParams p) // totalcross/ui/gfx/Graphics native 
 TC_API void tugG_drawRect_iiii(NMParams p) // totalcross/ui/gfx/Graphics native public void drawRect(int x, int y, int w, int h);
 {
    TCObject g = p->obj[0];
-   drawRect(p->currentContext, g, p->i32[0], p->i32[1], p->i32[2], p->i32[3], Graphics_forePixel(g));
+   drawRect(p->currentContext, g, p->i32[0], p->i32[1], p->i32[2], p->i32[3], shapePixel(g, Graphics_foreColor(g)));
 }
 //////////////////////////////////////////////////////////////////////////
 TC_API void tugG_fillRect_iiii(NMParams p) // totalcross/ui/gfx/Graphics native public void fillRect(int x, int y, int w, int h);
 {
    TCObject g = p->obj[0];
-   fillRect(p->currentContext, g, p->i32[0], p->i32[1], p->i32[2], p->i32[3], Graphics_backPixel(g));
+   fillRect(p->currentContext, g, p->i32[0], p->i32[1], p->i32[2], p->i32[3], shapePixel(g, Graphics_backColor(g)));
 }
 //////////////////////////////////////////////////////////////////////////
 TC_API void tugG_fillPolygon_IIi(NMParams p) // totalcross/ui/gfx/Graphics native public void fillPolygon(int []xPoints, int []yPoints, int nPoints);
@@ -225,7 +238,7 @@ TC_API void tugG_fillPolygon_IIi(NMParams p) // totalcross/ui/gfx/Graphics nativ
    int32* yp = (int32 *)ARRAYOBJ_START(yPoints);
 
    if (checkArrayRange(p->currentContext, xPoints, 0, nPoints) && checkArrayRange(p->currentContext, yPoints, 0, nPoints))
-      fillPolygon(p->currentContext, g, xp, yp, nPoints, 0, 0, 0, 0, 0, Graphics_backPixel(g), Graphics_backPixel(g), false, false);
+      fillPolygon(p->currentContext, g, xp, yp, nPoints, 0, 0, 0, 0, 0, shapePixel(g, Graphics_backColor(g)), shapePixel(g, Graphics_backColor(g)), false, false);
 }
 //////////////////////////////////////////////////////////////////////////
 TC_API void tugG_fillPolygonGradient_IIi(NMParams p) // totalcross/ui/gfx/Graphics native public void fillPolygonGradient(int []xPoints, int []yPoints, int nPoints);
@@ -254,8 +267,8 @@ TC_API void tugG_drawPolygon_IIi(NMParams p) // totalcross/ui/gfx/Graphics nativ
 
    if (checkArrayRange(p->currentContext, xPoints, 0, nPoints) && checkArrayRange(p->currentContext, yPoints, 0, nPoints))
    {
-      drawPolygon(p->currentContext, g, xp, yp, nPoints, 0, 0, 0, 0, 0, Graphics_forePixel(g));
-      drawLine(p->currentContext, g, xp[0],yp[0],xp[nPoints-1],yp[nPoints-1], Graphics_forePixel(g));
+      drawPolygon(p->currentContext, g, xp, yp, nPoints, 0, 0, 0, 0, 0, shapePixel(g, Graphics_foreColor(g)));
+      drawLine(p->currentContext, g, xp[0],yp[0],xp[nPoints-1],yp[nPoints-1], shapePixel(g, Graphics_foreColor(g)));
    }
 }
 //////////////////////////////////////////////////////////////////////////
@@ -270,7 +283,7 @@ TC_API void tugG_drawPolyline_IIi(NMParams p) // totalcross/ui/gfx/Graphics nati
    int32* yp = (int32 *)ARRAYOBJ_START(yPoints);
 
    if (checkArrayRange(p->currentContext, xPoints, 0, nPoints) && checkArrayRange(p->currentContext, yPoints, 0, nPoints))
-      drawPolygon(p->currentContext, g, xp, yp, nPoints, 0, 0, 0, 0, 0, Graphics_forePixel(g));
+      drawPolygon(p->currentContext, g, xp, yp, nPoints, 0, 0, 0, 0, 0, shapePixel(g, Graphics_foreColor(g)));
 }
 //////////////////////////////////////////////////////////////////////////
 TC_API void tugG_drawText_siii(NMParams p) // totalcross/ui/gfx/Graphics native public void drawText(String text, int x, int y, int justifyWidth);
@@ -284,13 +297,13 @@ TC_API void tugG_drawText_siii(NMParams p) // totalcross/ui/gfx/Graphics native 
 TC_API void tugG_drawRoundRect_iiiii(NMParams p) // totalcross/ui/gfx/Graphics native public void drawRoundRect(int x, int y, int width, int height, int r);
 {
    TCObject g = p->obj[0];
-   drawRoundRect(p->currentContext, g, p->i32[0], p->i32[1], p->i32[2], p->i32[3], p->i32[4], Graphics_forePixel(g));
+   drawRoundRect(p->currentContext, g, p->i32[0], p->i32[1], p->i32[2], p->i32[3], p->i32[4], shapePixel(g, Graphics_foreColor(g)));
 }
 //////////////////////////////////////////////////////////////////////////
 TC_API void tugG_fillRoundRect_iiiii(NMParams p) // totalcross/ui/gfx/Graphics native public void fillRoundRect(int x, int y, int width, int height, int r);
 {
    TCObject g = p->obj[0];
-   fillRoundRect(p->currentContext, g, p->i32[0], p->i32[1], p->i32[2], p->i32[3], p->i32[4], Graphics_backPixel(g));
+   fillRoundRect(p->currentContext, g, p->i32[0], p->i32[1], p->i32[2], p->i32[3], p->i32[4], shapePixel(g, Graphics_backColor(g)));
 }
 //////////////////////////////////////////////////////////////////////////
 TC_API void tugG_copyRectNative_giiiiiib(NMParams p) // totalcross/ui/gfx/Graphics native private int copyRectNative(totalcross.ui.gfx.GfxSurface surface, int x, int y, int width, int height, int dstX, int dstY, boolean allowOpaqueWritePixels);
@@ -524,7 +537,7 @@ TC_API void tugG_setPixels_IIi(NMParams p) // totalcross/ui/gfx/Graphics native 
    TCObject xPoints = p->obj[1];
    TCObject yPoints = p->obj[2];
    int32 nPoints = p->i32[0];
-   Pixel c = Graphics_forePixel(g);
+   Pixel c = shapePixel(g, Graphics_foreColor(g));
 
    // fdie@ the vm has a 4bytes pointer!
    int32 * xp = (int32 *)ARRAYOBJ_START(xPoints);
