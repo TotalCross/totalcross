@@ -14,25 +14,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [7.3.1] - Unreleased
 
+For rebuild instructions and guidance on custom iOS projects, see the
+[7.3.1 release notes](docs/releases/7.3.1.md).
+
 ### Fixed
 
 - Fix a critical startup failure on iOS 27 by adopting the single-window
-  UIScene lifecycle. The minimum supported version remains iOS 13.
-  **Rebuild and re-sign existing iOS apps with the updated SDK** (#610).
-- Preserve gradient alpha and the vertical radius of pie sectors across
-  zero degrees (#595). Respect clipping and avoid overlapping shaded bands
-  when reusing colors (#601).
+  UIScene lifecycle. The minimum deployment target remains iOS 13.0.
+  **Rebuild and re-sign existing iOS apps with the updated SDK** (#610, #611).
+- Preserve gradient alpha, draw pie sectors across zero degrees correctly
+  and honor the vertical radius of elliptical pies (#595). Keep reused
+  colors independent of alpha and avoid overlap in clipped shading (#601).
 - Honor image opacity and align one-pixel Skia strokes (#602). Preserve
   transparency when replacing pixels without changing subsequent blending.
-- Read scaled Skia pixels at translated logical coordinates.
+- Read scaled Skia pixels at translated logical coordinates in
+  `Graphics.getPixel` while respecting the clip bounds.
 - Lay out controls before publishing a resized Launcher preview (#607).
 - Pass language tags such as pt-BR to the Android speech recognizer and
   verify the preferred locale on iOS. This affects language selection only.
+- Remove an absolute lexer input path from the Maven sources JAR and
+  clarify directory examples in the Javadoc JAR. Recognize both Maven
+  bundle layouts during release preparation.
 
 ### Tests
 
 - Cover explicit native compatibility bridges (#605), clipped shading,
-  wrapped pie geometry and scaled pixel reads.
+  wrapped pie geometry and scaled pixel reads. Check iOS scene registration
+  and rendering in the packaged Windows runtime.
 
 ## [7.3.0] - 2026-12-11
 
