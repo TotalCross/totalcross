@@ -1855,11 +1855,7 @@ public class Loader extends AppCompatActivity implements TextToSpeech.OnInitList
   }
 
   private void launchSpeechRecognizer(long generation, String title, int timeout) {
-    Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
-    intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-    intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault());
-    intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, timeout);
-    intent.putExtra(RecognizerIntent.EXTRA_PROMPT, title);
+    Intent intent = SpeechIntent.create(Locale.getDefault(), title, timeout);
     int requestCode = SPEECH_TO_TEXT + (nextSpeechRequestSlot++ % (SPEECH_TO_TEXT_LAST - SPEECH_TO_TEXT + 1));
     speechRequestCode = requestCode;
     speechAwaitingPermission = false;
