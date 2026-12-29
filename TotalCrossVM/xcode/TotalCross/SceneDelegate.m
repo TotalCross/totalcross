@@ -54,18 +54,22 @@ static BOOL minimized;
 - (void)sceneDidBecomeActive:(UIScene *)scene
 {
     if (self.window.windowScene == scene)
-        [self.window.rootViewController.view setNeedsLayout];
+        TCSetSceneActive(YES);
 }
 
 - (void)sceneWillResignActive:(UIScene *)scene
 {
-    // Permission sheets and other temporary interruptions are not background.
+    // Stop GPU use immediately, including temporary interruptions. Only
+    // actual background transitions notify Java.
+    if (self.window.windowScene == scene)
+        TCSetSceneActive(NO);
 }
 
 - (void)sceneDidEnterBackground:(UIScene *)scene
 {
     if (self.window.windowScene == scene && window && !minimized)
     {
+        TCSetSceneActive(NO);
         minimized = YES;
         TCSetSceneBackground(YES);
     }

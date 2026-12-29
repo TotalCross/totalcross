@@ -60,7 +60,6 @@ int32 initGLES(ScreenSurface screen)
    [window makeKeyAndVisible];
    [DEVICE_CTX->_mainview.view layoutIfNeeded];
    [DEVICE_CTX->_childview setScreenValues: screen];
-   [DEVICE_CTX->_childview createGLcontext];
    return true;
 }
 - (BOOL)shouldAutorotate // ios 6
@@ -139,9 +138,7 @@ int32 iosLowMemory;
       lastOrientationSentToVM = orientation;
       lastScreenWidthSentToVM = width;
       lastScreenHeightSentToVM = height;
-      [self addEvent:[[NSDictionary alloc] initWithObjectsAndKeys:
-         @"screenChange", @"type", child_view.layer, @"drawable",
-         @(lastScaleSentToVM), @"scale", nil]];
+      TCRequestDrawable(width, height, lastScaleSentToVM);
    }
    else
    if (orientationChanged)
@@ -750,11 +747,6 @@ int isShown;
 @end
 
 void privateFullscreen(bool on) {}
-
-void graphicsUpdateScreenIOS()
-{                
-   [DEVICE_CTX->_childview updateScreen];
-}
 
 void fillIOSSettings(int* daylightSavingsPtr, int* daylightSavingsMinutesPtr, int* timeZonePtr, int* timeZoneMinutesPtr, char* timeZoneStrPtr, int sizeofTimeZoneStr)
 {

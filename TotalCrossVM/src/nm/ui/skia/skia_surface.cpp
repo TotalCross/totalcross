@@ -13,6 +13,10 @@ static void releaseProc(void* addr, void*) {
 
 SkiaCanvasAccess::SkiaCanvasAccess(int32 surfaceId) {
     if (surfaceId == SKIA_SCREEN_SURFACE_ID) {
+#if TC_OS_IOS
+        locked = TCGraphicsBegin();
+        if (!locked) return;
+#endif
         value = canvas;
         return;
     }
