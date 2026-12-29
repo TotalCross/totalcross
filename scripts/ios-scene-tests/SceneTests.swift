@@ -57,6 +57,18 @@ final class SceneTests: XCTestCase {
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 8))
     }
 
+    func rotate(_ orientation: UIDeviceOrientation) {
+        device.orientation = orientation
+        // XCTest can acknowledge the orientation before UIKit resizes the app.
+        let deadline = Date().addingTimeInterval(8)
+        repeat {
+            let frame = app.frame
+            if (frame.width > frame.height) == orientation.isLandscape { return }
+            Thread.sleep(forTimeInterval: 0.2)
+        } while Date() < deadline
+        XCTFail("App did not rotate to \(orientation)")
+    }
+
     func testDialogs() {
         device.orientation = .portrait
         app.activate()
@@ -69,10 +81,9 @@ final class SceneTests: XCTestCase {
         modal("restore")
         cycle()
         modal("resumed")
-        device.orientation = .landscapeLeft
-        XCTAssertGreaterThan(app.frame.width, app.frame.height)
+        rotate(.landscapeLeft)
         save(XCUIScreen.main.screenshot(), "landscape")
-        device.orientation = .portrait
+        rotate(.portrait)
         modal("portrait")
         tap()
         expect("returned", 0xffff00)
