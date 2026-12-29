@@ -2,6 +2,8 @@
 //
 // SPDX-License-Identifier: LGPL-2.1-only
 
+import totalcross.io.File;
+import totalcross.sys.Settings;
 import totalcross.ui.MainWindow;
 import totalcross.ui.gfx.Graphics;
 import totalcross.ui.image.Image;
@@ -29,9 +31,56 @@ public class ScaledPixelProbe extends MainWindow {
     System.out.println("TC_SCALED_READBACK_PASS");
   }
 
+  private static void checkAlpha(Image image, int x, int y, int expected) throws Exception {
+    byte[] row = new byte[image.getWidth() * 4];
+    image.getPixelRow(row, y);
+    int actual = row[x * 4 + 3] & 255;
+    if (actual != expected) {
+      throw new IllegalStateException("Alpha at " + x + "," + y + " expected " + expected + " got " + actual);
+    }
+  }
+
+  private static void checkRaster() throws Exception {
+    Image image = new Image(96, 96);
+    Graphics g = image.getGraphics();
+    g.foreColor = 0xFF0000;
+    g.backColor = 0x0000FF;
+    g.alpha = 128 << 24;
+    g.fillPieGradient(48, 48, 40, 270, 90);
+    checkAlpha(image, 64, 48, 128);
+    checkAlpha(image, 32, 48, 0);
+    g.drawRect(8, 32, 16, 32);
+    checkAlpha(image, 7, 48, 0);
+    checkAlpha(image, 8, 48, 128);
+    checkAlpha(image, 9, 48, 0);
+
+    g.alpha = 255 << 24;
+    g.fillRect(0, 0, 4, 4);
+    g.alpha = 128 << 24;
+    g.setPixel(1, 1);
+    checkAlpha(image, 1, 1, 128);
+    g.alpha = 0;
+    g.setPixel(2, 1);
+    checkAlpha(image, 2, 1, 0);
+  }
+
+  private static void writeCompletionMarker() throws Exception {
+    byte[] bytes = "TC_SCALED_READBACK_AND_RASTER_PASS".getBytes();
+    File marker = new File(Settings.appPath + "/tc-pixel-pass.txt", File.CREATE_EMPTY);
+    try {
+      if (marker.writeBytes(bytes, 0, bytes.length) != bytes.length) {
+        throw new IllegalStateException("Incomplete pixel probe marker");
+      }
+    } finally {
+      marker.close();
+    }
+  }
+
   public void initUI() {
     try {
       check();
+      checkRaster();
+      writeCompletionMarker();
       MainWindow.exit(0);
     } catch (Exception e) {
       e.printStackTrace();
