@@ -1,3 +1,8 @@
+// Copyright (C) 2020-2021 TotalCross Global Mobile Platform Ltda
+// Copyright (C) 2022-2026 Amalgam Solucoes em TI Ltda
+//
+// SPDX-License-Identifier: LGPL-2.1-only
+
 #define Object NSObject*
 #import "childview.h"
 #import "mainview.h"
@@ -27,7 +32,6 @@ bool setupGL(int width, int height);
    controller = ctrl;
    self.opaque = YES;
    self.contentMode = UIViewContentModeScaleToFill;
-   self.contentScaleFactor = [UIScreen mainScreen].scale; // support for high resolution
    UIPinchGestureRecognizer *pinchGesture = [[UIPinchGestureRecognizer alloc] initWithTarget:self action:@selector(handlePinch:)];
    [self addGestureRecognizer:pinchGesture];
    [pinchGesture release];
@@ -39,7 +43,7 @@ extern double screenContentScale;
 - (void)setScreenValues: (void*)scr
 {
    ScreenSurface screen = gscreen == null ? gscreen = scr : gscreen;
-   screenContentScale = [UIScreen mainScreen].scale;
+   screenContentScale = self.contentScaleFactor;
    screen->screenW = (int32)lround(self.bounds.size.width * screenContentScale);
    screen->screenH = (int32)lround(self.bounds.size.height * screenContentScale);
    screen->contentScale = screenContentScale;
@@ -70,24 +74,22 @@ void graphicsSetupIOS()
 
 - (CGSize)getResolution
 {
-   UIScreen *screen = [UIScreen mainScreen];
    CGSize viewSize = self.bounds.size;
-   CGFloat scale = self.contentScaleFactor > 0 ? self.contentScaleFactor : screen.scale;
-   screenContentScale = (double) scale;
+   CGFloat scale = self.contentScaleFactor;
    CGSize resolution = CGSizeMake(lround(viewSize.width * scale), lround(viewSize.height * scale));
    return resolution;
 }
 
-- (CGSize)resizeGLDrawable
+- (CGSize)resizeGLDrawable:(CAEAGLLayer *)drawable
 {
-   CGSize fallback = [self getResolution];
    if (glcontext == nil)
-      return fallback;
+      return CGSizeZero;
 
    [EAGLContext setCurrentContext:glcontext];
    glBindFramebuffer(GL_FRAMEBUFFER, defaultFramebuffer); GL_CHECK_ERROR
    glBindRenderbuffer(GL_RENDERBUFFER, colorRenderbuffer); GL_CHECK_ERROR
-   [glcontext renderbufferStorage:GL_RENDERBUFFER fromDrawable:(CAEAGLLayer *)self.layer];
+   if (![glcontext renderbufferStorage:GL_RENDERBUFFER fromDrawable:drawable])
+      return CGSizeZero;
 
    GLint width = 0;
    GLint height = 0;
@@ -95,14 +97,8 @@ void graphicsSetupIOS()
    glGetRenderbufferParameteriv(GL_RENDERBUFFER, GL_RENDERBUFFER_HEIGHT, &height); GL_CHECK_ERROR
 
    int stat = glCheckFramebufferStatus(GL_FRAMEBUFFER);
-   if (stat != GL_FRAMEBUFFER_COMPLETE)
-      NSLog(@"Failed to make complete framebuffer object %x", stat);
-
-   if (width <= 0 || height <= 0)
-   {
-      width = (GLint)fallback.width;
-      height = (GLint)fallback.height;
-   }
+   if (stat != GL_FRAMEBUFFER_COMPLETE || width <= 0 || height <= 0)
+      return CGSizeZero;
    glViewport(0, 0, width, height); GL_CHECK_ERROR
    return CGSizeMake(width, height);
 }
@@ -130,7 +126,7 @@ void graphicsSetupIOS()
    glBindRenderbuffer(GL_RENDERBUFFER, colorRenderbuffer); GL_CHECK_ERROR
    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, colorRenderbuffer); GL_CHECK_ERROR
 
-   [self resizeGLDrawable];
+   [self resizeGLDrawable:eaglLayer];
    realAppH = appH;
    //invalidateTextures(INVTEX_INVALIDATE);
 }
@@ -157,8 +153,8 @@ void graphicsSetupIOS()
          [ (MainViewController*)controller addEvent:
           [[NSDictionary alloc] initWithObjectsAndKeys:
            touch.phase == UITouchPhaseBegan ? @"mouseDown" : touch.phase == UITouchPhaseMoved ? @"mouseMoved" : @"mouseUp", @"type",
-           [NSNumber numberWithInt:(int)lround(point.x * screenContentScale)], @"x",
-           [NSNumber numberWithInt:(int)lround(point.y * screenContentScale)], @"y", nil]
+           [NSNumber numberWithInt:(int)lround(point.x * self.contentScaleFactor)], @"x",
+           [NSNumber numberWithInt:(int)lround(point.y * self.contentScaleFactor)], @"y", nil]
           ];
       }
    }
