@@ -234,6 +234,11 @@ int skia_getPixelRow(int32 skiaSurface, void *output, int32 y, int32 width) {
 }
 
 void skia_setPixel(int32 skiaSurface, int32 x, int32 y, Pixel pixel) {
+    skia_setPixelCell(skiaSurface, x, y, 1, 1, pixel);
+}
+
+// The caller has clipped the logical point and supplied its physical bounds.
+bool skia_setPixelCell(int32 skiaSurface, int32 x, int32 y, int32 w, int32 h, Pixel pixel) {
     SKIA_TRACE()
     SkiaCanvasAccess access(skiaSurface);
     if (SkCanvas* targetCanvas = access.get()) {
@@ -244,9 +249,11 @@ void skia_setPixel(int32 skiaSurface, int32 x, int32 y, Pixel pixel) {
         paint.setColor(skiaColorFromPixel(pixel));
         targetCanvas->save();
         targetCanvas->resetMatrix();
-        targetCanvas->drawRect(SkRect::MakeXYWH(x, y, 1, 1), paint);
+        targetCanvas->drawRect(SkRect::MakeXYWH(x, y, w, h), paint);
         targetCanvas->restore();
+        return true;
     }
+    return false;
 }
 
 int32 skia_getsetRGB(int32 skiaSurface, void* pixels, int32 offset,

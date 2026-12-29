@@ -27,8 +27,9 @@ For rebuild instructions and guidance on custom iOS projects, see the
   colors independent of alpha and avoid overlap in clipped shading (#601).
 - Honor image opacity and align one-pixel Skia strokes (#602). Preserve
   transparency when replacing pixels without changing subsequent blending.
-- Read scaled Skia pixels at translated logical coordinates in
-  `Graphics.getPixel` while respecting the clip bounds.
+- Keep `Graphics.setPixel`, `setPixels` and `getPixel` consistent on scaled
+  Skia surfaces. Writes cover the full logical cell after translation
+  and clipping.
 - Lay out controls before publishing a resized Launcher preview (#607).
 - Pass language tags such as pt-BR to the Android speech recognizer and
   verify the preferred locale on iOS. This affects language selection only.
