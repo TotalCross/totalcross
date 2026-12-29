@@ -59,7 +59,7 @@ public class SceneProbe extends MainWindow {
 """
 
 
-def prepare(root, app, sdk, bundle):
+def prepare(root, app, sdk, bundle, source=PROBE):
     # A device IPA cannot run in CoreSimulator. Use its deployed TCZs with
     # the matching simulator build, retaining that build's processed manifest.
     target = root / "SceneProbe.app"
@@ -73,7 +73,7 @@ def prepare(root, app, sdk, bundle):
 
     cp = os.pathsep.join([str(sdk / "dist/totalcross-sdk.jar"), str(sdk / "dist/libs/*")])
     env = dict(os.environ, TOTALCROSS3_HOME=str(sdk))
-    (root / "SceneProbe.java").write_text(PROBE)
+    (root / "SceneProbe.java").write_text(source)
     subprocess.run(["javac", "--release", "8", "-cp", cp, "SceneProbe.java"],
                    cwd=root, check=True)
     subprocess.run(["java", "-cp", cp, "tc.Deploy", "SceneProbe.class", "-ios"],
@@ -179,6 +179,48 @@ def simulate(device, app, bundle, evidence, cycles, faults):
         control("uninstall", bundle)
 
 
+def test_dialogs(root, sdk, simulator, device, bundle, evidence):
+    fixtures = Path(__file__).resolve().parent / "ios-scene-tests"
+    app = prepare(root, simulator, sdk, bundle, (fixtures / "SceneProbe.java").read_text())
+    swift = (fixtures / "SceneTests.swift").read_text()
+    (root / "SceneTests.swift").write_text(swift.replace("SCENE_PROBE_BUNDLE", bundle))
+    subprocess.run(["ruby", fixtures / "project.rb"], cwd=root, check=True)
+
+    def control(action, *args, options=()):
+        return subprocess.check_output(["xcrun", "simctl", action, *options, device, *args],
+                                       text=True, timeout=45)
+
+    control("install", app)
+    log = None
+    try:
+        container = Path(control("get_app_container", bundle, "data").strip())
+        log = container / "Documents/scene.log"
+        pid = control("launch", bundle, options=(f"--stderr={evidence / 'native.log'}",))
+        subprocess.run(["xcodebuild", "test", "-project", "Tests.xcodeproj", "-scheme", "SceneTests",
+                        "-destination", f"platform=iOS Simulator,id={device}", "-derivedDataPath", "derived",
+                        "-parallel-testing-enabled", "NO", "-resultBundlePath", evidence / "dialogs.xcresult"],
+                       cwd=root, check=True, timeout=180)
+        if control("launch", bundle) != pid:
+            raise RuntimeError("process restarted during modal test")
+        # The pair queued while popup() was pumping must follow the first return.
+        expected = """
+            constructor-blue init-blue open-init tap-init closed-init initialized
+            pause enter1 open-restore tick tap-restore closed-restore caught exit1-blue-blue
+            pause enter2 exit2-blue-blue continued
+            pause enter3 open-async exit3-blue-blue tap-async closed-async
+            pause enter4 exit4-blue-blue
+        """.split()
+        events = log.read_text().split()
+        if events != expected:
+            raise RuntimeError(f"unexpected callback, thread or pixel trace {events}")
+        print("PASS constructor image, blocking and nonblocking dialogs, nested timer, four ordered pairs",
+              pid.strip())
+    finally:
+        if log and log.exists():
+            shutil.copyfile(log, evidence / "scene.log")
+        control("uninstall", bundle)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("app", type=Path, help="Release-iphonesimulator/TotalCross.app")
@@ -186,8 +228,11 @@ def main():
     parser.add_argument("device", help="dedicated booted simulator UDID")
     parser.add_argument("--evidence", type=Path, help="directory for screenshots and callback trace")
     parser.add_argument("--cycles", type=int, default=10)
-    parser.add_argument("--faults", action="store_true",
-                        help="verify a simulator built with -DTC_IOS_SCENE_TESTS=1")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--dialogs", action="store_true",
+                      help="run XCUITest on the constructor image and restore dialogs (requires xcodeproj)")
+    mode.add_argument("--faults", action="store_true",
+                      help="verify a simulator built with -DTC_IOS_SCENE_TESTS=1")
     args = parser.parse_args()
     if args.faults and args.cycles < 10:
         parser.error("--faults needs at least ten cycles")
@@ -196,10 +241,13 @@ def main():
     bundle = "org.totalcross.sceneprobe.x" + uuid.uuid4().hex
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
-        app = prepare(root, args.app, args.sdk.resolve(), bundle)
-        evidence = args.evidence or root
+        evidence = args.evidence.resolve() if args.evidence else root
         evidence.mkdir(parents=True, exist_ok=True)
-        simulate(args.device, app, bundle, evidence, args.cycles, args.faults)
+        if args.dialogs:
+            test_dialogs(root, args.sdk.resolve(), args.app, args.device, bundle, evidence)
+        else:
+            app = prepare(root, args.app, args.sdk.resolve(), bundle)
+            simulate(args.device, app, bundle, evidence, args.cycles, args.faults)
 
 
 if __name__ == "__main__":
