@@ -710,9 +710,22 @@ static bool testRasterLifecycle() {
     for (int size : {16, 32}) {
         if (!initSkia(size, size, screen, size * sizeof(Pixel), SDL_PIXELFORMAT_ARGB8888))
             return false;
+        // A physical cell may span multiple pixels. Restoring the matrix
+        // must leave the next logical fill scaled and using source-over.
+        const int id = SKIA_SCREEN_SURFACE_ID;
+        skia_setSurfaceScale(id, 2);
+        skia_fillRect(id, 0, 0, 8, 8, 0xFF0000FF);
+        ok &= skia_setPixelCell(id, 2, 2, 2, 2, 0xFFFF0000);
+        ok &= expectEqual(skia_getPixel(id, 2, 2), 0xFFFF0000, "cell start");
+        ok &= expectEqual(skia_getPixel(id, 3, 3), 0xFFFF0000, "cell end");
+        ok &= expectEqual(skia_getPixel(id, 1, 2), 0xFF0000FF, "left neighbor");
+        ok &= expectEqual(skia_getPixel(id, 4, 3), 0xFF0000FF, "right neighbor");
+        skia_fillRect(id, 2, 1, 1, 1, 0x80FF0000);
+        ok &= expectEqual(skia_getPixel(id, 5, 3), 0xFF80007F, "scaled fill after cell");
         ok &= testRasterDefaults(size == 16 ? "first screen" : "replacement screen");
     }
     destroySkiaScreen();
+    ok &= !skia_setPixelCell(SKIA_SCREEN_SURFACE_ID, 0, 0, 1, 1, 0xFFFFFFFF);
 #endif
     return ok;
 }
