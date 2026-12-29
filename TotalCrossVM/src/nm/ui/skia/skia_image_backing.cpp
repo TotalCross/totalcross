@@ -944,7 +944,8 @@ int skia_image_backing_draw_to_surface(int32 targetSurface, int64_t sourceHandle
             return status | SKIA_IMAGE_DRAW_HANDLED;
         }
     }
-    const int drawn = drawOnCanvas(skiaGetCanvas(targetSurface), findBacking(sourceHandle),
+    SkiaCanvasAccess access(targetSurface);
+    const int drawn = drawOnCanvas(access.get(), findBacking(sourceHandle),
         srcLeft, srcTop, srcRight, srcBottom, dstLeft, dstTop, dstRight, dstBottom, alphaMask);
     return status | (drawn ? SKIA_IMAGE_DRAW_HANDLED : 0);
 }
