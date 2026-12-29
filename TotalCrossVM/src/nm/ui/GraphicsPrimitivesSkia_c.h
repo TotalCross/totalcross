@@ -568,6 +568,18 @@ static int32 getPixel(TCObject g, int32 x, int32 y)
    {
       PixelConv p;
 #ifdef SKIA_H
+        // Translation and clipping are logical. SkCanvas::readPixels reads
+        // physical backing pixels, ignoring the canvas transform.
+        double scale = Graphics_contentScale(g);
+        if (scale != 1)
+        {
+            double px = floor(x * scale + 0.5);
+            double py = floor(y * scale + 0.5);
+            if (!(px >= 0 && px <= INT32_MAX && py >= 0 && py <= INT32_MAX))
+                return -1;
+            x = (int32)px;
+            y = (int32)py;
+        }
         return skia_getPixel(skiaSurfaceForGraphics(g), x, y);
 #else
 #ifdef __gl2_h_
