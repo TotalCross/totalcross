@@ -16,15 +16,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Start TotalCross applications on iOS 27 with a single UIKit scene.
-  Rebuild and re-sign existing apps with the updated iOS template (#610).
-- Keep gradient opacity and the vertical radius of pie sectors across zero
-  degrees (#595). Preserve shading alpha without overlapping bands (#601).
-- Honor image opacity and align single-pixel Skia strokes (#602).
+- Fix a critical startup failure on iOS 27 by adopting the single-window
+  UIScene lifecycle. The minimum supported version remains iOS 13.
+  **Rebuild and re-sign existing iOS apps with the updated SDK** (#610).
+- Preserve gradient alpha and the vertical radius of pie sectors across
+  zero degrees (#595). Respect clipping and avoid overlapping shaded bands
+  when reusing colors (#601).
+- Honor image opacity and align one-pixel Skia strokes (#602). Preserve
+  transparency when replacing pixels without changing subsequent blending.
 - Read scaled Skia pixels at translated logical coordinates.
-- Lay out controls before publishing a resized preview frame (#607).
-- Pass a BCP 47 language tag to the Android speech recognizer and verify
-  the preferred recognition locale on iOS.
+- Lay out controls before publishing a resized Launcher preview (#607).
+- Pass language tags such as pt-BR to the Android speech recognizer and
+  verify the preferred locale on iOS. This affects language selection only.
 
 ### Tests
 
