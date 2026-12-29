@@ -31,19 +31,8 @@ int32 isIpad;
 bool isIpad = false;
 #endif
 
+#if TC_GLES_ANDROID
 static bool surfaceWillChange;
-
-#if defined(darwin) || (defined(TC_OS_IOS) && TC_OS_IOS)
-void iphone_privateSetSurfaceWillChange(int32 willChange)
-{
-   surfaceWillChange = willChange != 0;
-}
-
-// The pending iOS layout change is owned by the GLES backend.
-int32 iphone_privateIsSurfaceWillChange(void)
-{
-   return surfaceWillChange ? 1 : 0;
-}
 #endif
 
 int32 realAppH,appW,appH,glShiftY;
@@ -498,10 +487,6 @@ static void setProjectionMatrix(float w, float h)
 
 void graphicsScreenChange(int32 w, int32 h)
 {
-#if defined(darwin) || (defined(TC_OS_IOS) && TC_OS_IOS)
-   surfaceWillChange = false;
-#endif
-
    appW = w;
    appH = h;
    setProjectionMatrix(w,h);
@@ -524,7 +509,8 @@ int32 graphicsStartup(ScreenSurface screenSurface, int16 appTczAttr)
       return false;
 #endif
 
-   if (!screenSurface->surfaceReady || screenSurface->screenW <= 0 || screenSurface->screenH <= 0)
+   if ((TC_GLES_ANDROID && !screenSurface->surfaceReady)
+       || screenSurface->screenW <= 0 || screenSurface->screenH <= 0)
       return false;
 
    screenSurface->pitch = screenSurface->screenW * screenSurface->bpp / 8;
@@ -543,15 +529,15 @@ int32 graphicsCreateScreenSurface(ScreenSurface screenSurface)
    screenSurface->pitch = screenSurface->screenW * screenSurface->bpp / 8;
    screenSurface->pixels = (uint8*)1;
 
-#ifdef SKIA_H
+   // iOS initializes Skia on the event thread when the active scene
+   // publishes its first valid drawable.
+#if defined(SKIA_H) && TC_GLES_ANDROID
    if (!initSkia(screenSurface->screenW, screenSurface->screenH, NULL,
          screenSurface->pitch, screenSurface->pixelformat))
    {
-#if TC_GLES_ANDROID
       ScreenSurfaceEx extension = SCREEN_EX(screenSurface);
       androidPrepareSkiaForEglTeardown(extension);
       androidDestroyEGL(extension);
-#endif
       return false;
    }
 #endif
@@ -611,12 +597,12 @@ void graphicsUpdateScreenIOS();
 void graphicsUpdateScreen(Context currentContext, ScreenSurface screenSurface)
 {
    UNUSED(currentContext);
+#if TC_GLES_ANDROID
    if (surfaceWillChange || !screenSurface->surfaceReady)
       return;
 #ifdef SKIA_H
    flushSkia();
 #endif
-#if TC_GLES_ANDROID
    {
       ScreenSurfaceEx extension = SCREEN_EX(screenSurface);
       if (extension != null

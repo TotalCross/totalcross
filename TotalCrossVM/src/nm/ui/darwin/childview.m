@@ -7,10 +7,207 @@
 #import "childview.h"
 #import "mainview.h"
 #include <math.h>
+#include <pthread.h>
+#include <time.h>
+#include "ios_drawable.h"
+#include "ios_graphics.h"
+#import "../../../../xcode/tcvm/SceneEvents.h"
+
+extern double screenContentScale;
+static ScreenSurface gscreen;
+
+// One process, one layer and one VM event thread. The mutex is a leaf lock:
+// neither Java, UIKit, VM locks nor a dispatch to another thread can occur
+// inside it. Resignation waits only for the current native GPU operation.
+static pthread_mutex_t gpu = PTHREAD_MUTEX_INITIALIZER;
+static TCDrawable drawable;
+static CAEAGLLayer *drawableLayer;
+static EAGLContext *context;
+static GLuint framebuffer, renderbuffer;
+static pthread_t owner;
+
+static uint64_t nowMillis(void)
+{
+   return clock_gettime_nsec_np(CLOCK_MONOTONIC) / 1000000;
+}
+
+#if TARGET_OS_SIMULATOR && defined(TC_IOS_SCENE_TESTS)
+#include "../../../tests/ios_scene_faults.h"
+#else
+#define testSceneBlocked() ((void)0)
+#define testSceneTransition(active) ((void)0)
+#define testSceneFailure(stage) NO
+#endif
+
+void TCSetSceneActive(BOOL active)
+{
+   pthread_mutex_lock(&gpu);
+   if (drawable.active != active)
+      testSceneTransition(active);
+   if (!active && drawable.active)
+   {
+      tcInvalidateDrawable(&drawable);
+      // Apple permits binding the same context on two threads only with
+      // mutual exclusion. glFinish drains commands, it does not provide it.
+      if (context)
+      {
+         EAGLContext *previous = [EAGLContext currentContext];
+         if ([EAGLContext setCurrentContext:context])
+         {
+            glFinish();
+            [EAGLContext setCurrentContext:previous];
+         }
+         else
+            NSLog(@"TotalCross could not bind EAGL context for suspension");
+      }
+   }
+   drawable.active = active;
+   pthread_mutex_unlock(&gpu);
+   if (active)
+      [(MainViewController *)window.rootViewController refreshSceneDrawable];
+}
+
+int TCGraphicsBegin(void)
+{
+   pthread_mutex_lock(&gpu);
+   if (drawable.ready && pthread_equal(owner, pthread_self()))
+   {
+      if ([EAGLContext currentContext] == context)
+         return 1;
+      gscreen->surfaceReady = false;
+      tcDrawableFailed(&drawable, nowMillis());
+   }
+   testSceneBlocked();
+   pthread_mutex_unlock(&gpu);
+   return 0;
+}
+
+void TCGraphicsEnd(void)
+{
+   pthread_mutex_unlock(&gpu);
+}
+
+void TCRequestDrawable(int width, int height, double scale)
+{
+   pthread_mutex_lock(&gpu);
+   tcRequestDrawable(&drawable, width, height, scale);
+   pthread_mutex_unlock(&gpu);
+}
+
+int iphone_privateCanStartUI(void)
+{
+   pthread_mutex_lock(&gpu);
+   int ready = drawable.ready;
+   pthread_mutex_unlock(&gpu);
+   return ready;
+}
+
+int TCDrawableDue(void)
+{
+   pthread_mutex_lock(&gpu);
+   int due = tcDrawableDue(&drawable, nowMillis());
+   pthread_mutex_unlock(&gpu);
+   return due;
+}
+
+static void discardBuffers(void)
+{
+   destroySkiaScreen();
+   if (framebuffer)
+      glDeleteFramebuffers(1, &framebuffer);
+   if (renderbuffer)
+      glDeleteRenderbuffers(1, &renderbuffer);
+   framebuffer = renderbuffer = 0;
+}
+
+static BOOL bindDrawable(void)
+{
+   if (!context)
+      context = [[EAGLContext alloc] initWithAPI:kEAGLRenderingAPIOpenGLES2];
+   if (!context || testSceneFailure("context") || ![EAGLContext setCurrentContext:context])
+      return NO;
+
+   // Retire the old Skia wrapper before replacing its underlying storage.
+   discardBuffers();
+   glGenFramebuffers(1, &framebuffer);
+   glGenRenderbuffers(1, &renderbuffer);
+   if (glGetError() != GL_NO_ERROR || !framebuffer || !renderbuffer || testSceneFailure("buffers"))
+      return NO;
+   glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+   glBindRenderbuffer(GL_RENDERBUFFER, renderbuffer);
+   if (glGetError() != GL_NO_ERROR || testSceneFailure("storage") ||
+       ![context renderbufferStorage:GL_RENDERBUFFER fromDrawable:drawableLayer])
+      return NO;
+
+   glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, renderbuffer);
+   GLint width = 0, height = 0;
+   glGetRenderbufferParameteriv(GL_RENDERBUFFER, GL_RENDERBUFFER_WIDTH, &width);
+   glGetRenderbufferParameteriv(GL_RENDERBUFFER, GL_RENDERBUFFER_HEIGHT, &height);
+   if (width != drawable.width || height != drawable.height || testSceneFailure("dimensions") ||
+       glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE || testSceneFailure("framebuffer") ||
+       glGetError() != GL_NO_ERROR)
+      return NO;
+
+   glViewport(0, 0, width, height);
+   return glGetError() == GL_NO_ERROR &&
+      initSkia(width, height, NULL, width * 4, gscreen->pixelformat) && !testSceneFailure("skia") &&
+      glGetError() == GL_NO_ERROR;
+}
+
+int TCApplyDrawable(void)
+{
+   int changes = 0;
+   pthread_mutex_lock(&gpu);
+   // Recheck under the same lock as publication and suspension. A newer
+   // generation can never be overwritten by an old retry or acknowledgement.
+   if (tcDrawableDue(&drawable, nowMillis()))
+   {
+      if (bindDrawable())
+      {
+         TScreenConfiguration config = {
+            .width = drawable.width, .height = drawable.height,
+            .contentScale = drawable.scale, .fontScale = gscreen->fontScale,
+            .deviceFontHeight = gscreen->deviceFontHeight,
+            .generation = drawable.generation, .surfaceReady = true,
+            .nativeSurfaceChanged = true
+         };
+         screenContentScale = drawable.scale;
+         screenApplyConfiguration(gscreen, &config);
+         changes = screenConsumePendingChanges(gscreen);
+         owner = pthread_self();
+         drawable.ready = 1;
+      }
+      else
+      {
+         gscreen->surfaceReady = false;
+         if (context && [EAGLContext currentContext] == context)
+            discardBuffers();
+         tcDrawableFailed(&drawable, nowMillis());
+      }
+   }
+   pthread_mutex_unlock(&gpu);
+   return changes;
+}
+
+void graphicsUpdateScreenIOS(void)
+{
+   if (!TCGraphicsBegin())
+      return;
+   flushSkia();
+   glBindRenderbuffer(GL_RENDERBUFFER, renderbuffer);
+   if (glGetError() == GL_NO_ERROR && !testSceneFailure("present") &&
+       [context presentRenderbuffer:GL_RENDERBUFFER])
+      drawable.delay = 0;
+   else
+   {
+      gscreen->surfaceReady = false;
+      tcDrawableFailed(&drawable, nowMillis());
+   }
+   TCGraphicsEnd();
+}
 
 @implementation ChildView
 
-static ScreenSurface gscreen;
 int getTimeStamp();
 int realAppH;
 extern int appW,appH;
@@ -38,11 +235,10 @@ bool setupGL(int width, int height);
    return self;
 }
 
-extern double screenContentScale;
 
 - (void)setScreenValues: (void*)scr
 {
-   ScreenSurface screen = gscreen == null ? gscreen = scr : gscreen;
+   ScreenSurface screen = gscreen = scr;
    screenContentScale = self.contentScaleFactor;
    screen->screenW = (int32)lround(self.bounds.size.width * screenContentScale);
    screen->screenH = (int32)lround(self.bounds.size.height * screenContentScale);
@@ -52,13 +248,12 @@ extern double screenContentScale;
    screen->bpp = 32;
    screen->pixels = (uint8*)1;
    screen->deviceFontHeight = (int32)[UIFont labelFontSize];
-   screen->surfaceReady = true;
+   screen->surfaceReady = false;
+   drawableLayer = (CAEAGLLayer *)self.layer; // retained by the process-owned view
+   drawableLayer.opaque = YES;
+   drawableLayer.drawableProperties = @{ kEAGLDrawablePropertyRetainedBacking: @YES,
+                                 kEAGLDrawablePropertyColorFormat: kEAGLColorFormatRGBA8 };
    // if ((deviceFontHeight&1) == 1) deviceFontHeight++; // even size fonts are better
-}
-
-void graphicsSetupIOS()
-{
-   [EAGLContext setCurrentContext:DEVICE_CTX->_childview->glcontext];
 }
 
 - (UIDeviceOrientation)getOrientation
@@ -78,64 +273,6 @@ void graphicsSetupIOS()
    CGFloat scale = self.contentScaleFactor;
    CGSize resolution = CGSizeMake(lround(viewSize.width * scale), lround(viewSize.height * scale));
    return resolution;
-}
-
-- (CGSize)resizeGLDrawable:(CAEAGLLayer *)drawable
-{
-   if (glcontext == nil)
-      return CGSizeZero;
-
-   [EAGLContext setCurrentContext:glcontext];
-   glBindFramebuffer(GL_FRAMEBUFFER, defaultFramebuffer); GL_CHECK_ERROR
-   glBindRenderbuffer(GL_RENDERBUFFER, colorRenderbuffer); GL_CHECK_ERROR
-   if (![glcontext renderbufferStorage:GL_RENDERBUFFER fromDrawable:drawable])
-      return CGSizeZero;
-
-   GLint width = 0;
-   GLint height = 0;
-   glGetRenderbufferParameteriv(GL_RENDERBUFFER, GL_RENDERBUFFER_WIDTH, &width); GL_CHECK_ERROR
-   glGetRenderbufferParameteriv(GL_RENDERBUFFER, GL_RENDERBUFFER_HEIGHT, &height); GL_CHECK_ERROR
-
-   int stat = glCheckFramebufferStatus(GL_FRAMEBUFFER);
-   if (stat != GL_FRAMEBUFFER_COMPLETE || width <= 0 || height <= 0)
-      return CGSizeZero;
-   glViewport(0, 0, width, height); GL_CHECK_ERROR
-   return CGSizeMake(width, height);
-}
-
-- (void)createGLcontext
-{
-   CAEAGLLayer *eaglLayer = (CAEAGLLayer *)self.layer;
-   eaglLayer.opaque = TRUE;
-   eaglLayer.drawableProperties = [NSDictionary dictionaryWithObjectsAndKeys:
-      [NSNumber numberWithBool:YES], kEAGLDrawablePropertyRetainedBacking,
-      kEAGLColorFormatRGBA8, kEAGLDrawablePropertyColorFormat,
-      nil];
-   if (glcontext != null)
-   {
-      glDeleteFramebuffers(1, &defaultFramebuffer);
-      glDeleteRenderbuffers(1, &colorRenderbuffer);
-      [glcontext release];
-   }
-   glcontext = [[EAGLContext alloc] initWithAPI:kEAGLRenderingAPIOpenGLES2];
-   [EAGLContext setCurrentContext:glcontext];
-   glGenFramebuffers(1, &defaultFramebuffer); GL_CHECK_ERROR
-   glGenRenderbuffers(1, &colorRenderbuffer); GL_CHECK_ERROR
-   // Create default framebuffer object. The backing will be allocated for the current layer in -resizeFromLayer
-   glBindFramebuffer(GL_FRAMEBUFFER, defaultFramebuffer); GL_CHECK_ERROR
-   glBindRenderbuffer(GL_RENDERBUFFER, colorRenderbuffer); GL_CHECK_ERROR
-   glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, colorRenderbuffer); GL_CHECK_ERROR
-
-   [self resizeGLDrawable:eaglLayer];
-   realAppH = appH;
-   //invalidateTextures(INVTEX_INVALIDATE);
-}
-
-- (void)updateScreen
-{
-   static int ignoreWhiteBackground = 2;
-   if (--ignoreWhiteBackground < 0) // issued by the first screenChange posted by viewDidLayoutSubviews
-      [glcontext presentRenderbuffer:GL_RENDERBUFFER];
 }
 
 - (void)processEvent:(NSSet *)touches withEvent:(UIEvent *)event

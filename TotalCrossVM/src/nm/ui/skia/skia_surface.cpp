@@ -11,18 +11,24 @@ static void releaseProc(void* addr, void*) {
     delete[] static_cast<int32*>(addr);
 }
 
-SkCanvas* skiaGetCanvas(int32 surfaceId) {
+SkiaCanvasAccess::SkiaCanvasAccess(int32 surfaceId) {
     if (surfaceId == SKIA_SCREEN_SURFACE_ID) {
-        return canvas;
+#if TC_OS_IOS
+        locked = TCGraphicsBegin();
+        if (!locked) return;
+#endif
+        value = canvas;
+        return;
     }
     if (surfaceId < 0) {
-        return skia_image_backing_canvas_for_surface_id(surfaceId);
+        value = skia_image_backing_canvas_for_surface_id(surfaceId);
+        return;
     }
     if (static_cast<size_t>(surfaceId) >= imageSurfaces.size()) {
-        return nullptr;
+        return;
     }
     const auto& imageSurface = imageSurfaces[static_cast<size_t>(surfaceId)];
-    return imageSurface && imageSurface->canvas ? imageSurface->canvas.get() : nullptr;
+    if (imageSurface) value = imageSurface->canvas.get();
 }
 
 SkBitmap* skiaGetBitmap(int32 surfaceId) {
@@ -98,20 +104,23 @@ void skia_deleteBitmap(int32 id) {
 }
 
 void skia_setClip(int32 skiaSurface, int32 x1, int32 y1, int32 x2, int32 y2) {
-    if (SkCanvas* targetCanvas = skiaGetCanvas(skiaSurface)) {
+    SkiaCanvasAccess access(skiaSurface);
+    if (SkCanvas* targetCanvas = access.get()) {
         targetCanvas->save();
         targetCanvas->clipRect(SkRect::MakeLTRB(x1, y1, x2, y2));
     }
 }
 
 void skia_restoreClip(int32 skiaSurface) {
-    if (SkCanvas* targetCanvas = skiaGetCanvas(skiaSurface)) {
+    SkiaCanvasAccess access(skiaSurface);
+    if (SkCanvas* targetCanvas = access.get()) {
         targetCanvas->restore();
     }
 }
 
 void skia_setSurfaceScale(int32 skiaSurface, double contentScale) {
-    SkCanvas* targetCanvas = skiaGetCanvas(skiaSurface);
+    SkiaCanvasAccess access(skiaSurface);
+    SkCanvas* targetCanvas = access.get();
     if (!targetCanvas || !std::isfinite(contentScale) || contentScale <= 0) {
         return;
     }
@@ -151,7 +160,8 @@ void skia_drawSurface(int32 skiaSurface, int32 id, float srcLeft, float srcTop,
     if (opaqueWriteStatus) {
         *opaqueWriteStatus = allowOpaqueWritePixels ? SKIA_IMAGE_DRAW_OPAQUE_WRITE_ATTEMPT : 0;
     }
-    SkCanvas* targetCanvas = skiaGetCanvas(skiaSurface);
+    SkiaCanvasAccess access(skiaSurface);
+    SkCanvas* targetCanvas = access.get();
     SkBitmap* texture = skiaGetBitmap(id);
     if (!targetCanvas || !texture) {
         return;
@@ -184,7 +194,8 @@ void skia_drawSurface(int32 skiaSurface, int32 id, float srcLeft, float srcTop,
 
 Pixel skia_getPixel(int32 skiaSurface, int32 x, int32 y) {
     SKIA_TRACE()
-    SkCanvas* targetCanvas = skiaGetCanvas(skiaSurface);
+    SkiaCanvasAccess access(skiaSurface);
+    SkCanvas* targetCanvas = access.get();
     if (!targetCanvas) {
         return -1;
     }
@@ -198,7 +209,8 @@ Pixel skia_getPixel(int32 skiaSurface, int32 x, int32 y) {
 
 int skia_getPixelRow(int32 skiaSurface, void *output, int32 y, int32 width) {
     SKIA_TRACE()
-    SkCanvas* sourceCanvas = skiaGetCanvas(skiaSurface);
+    SkiaCanvasAccess access(skiaSurface);
+    SkCanvas* sourceCanvas = access.get();
     const SkImageInfo sourceInfo = sourceCanvas ? sourceCanvas->imageInfo() : SkImageInfo();
     if (!sourceCanvas || !output || y < 0 || width < 0 || y >= sourceInfo.height() ||
         width > sourceInfo.width()) {
@@ -223,9 +235,11 @@ int skia_getPixelRow(int32 skiaSurface, void *output, int32 y, int32 width) {
 
 void skia_setPixel(int32 skiaSurface, int32 x, int32 y, Pixel pixel) {
     SKIA_TRACE()
-    if (SkCanvas* targetCanvas = skiaGetCanvas(skiaSurface)) {
-        // Raw pixel assignment must also replace opaque destinations.
+    SkiaCanvasAccess access(skiaSurface);
+    if (SkCanvas* targetCanvas = access.get()) {
+        // Raw assignment replaces the destination without changing subsequent fills.
         SkPaint paint;
+        paint.setStyle(SkPaint::kFill_Style);
         paint.setBlendMode(SkBlendMode::kSrc);
         paint.setColor(skiaColorFromPixel(pixel));
         targetCanvas->save();
@@ -240,7 +254,8 @@ int32 skia_getsetRGB(int32 skiaSurface, void* pixels, int32 offset,
                    bool allowOpaqueWrite) {
     SKIA_TRACE()
 
-    SkCanvas* targetCanvas = skiaGetCanvas(skiaSurface);
+    SkiaCanvasAccess access(skiaSurface);
+    SkCanvas* targetCanvas = access.get();
     if (!targetCanvas || !pixels || offset < 0 || w <= 0 || h <= 0) {
         return 0;
     }

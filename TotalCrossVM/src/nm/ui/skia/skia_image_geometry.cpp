@@ -1198,7 +1198,8 @@ int skia_image_geometry_try_opaque_write_pixels(int32 targetSurface, int64_t sou
     float dstLeft, float dstTop, float dstRight, float dstBottom,
     int32 alphaMask, int32 sourceOpacityState) {
     NativeImageBackingRecord* source = findBacking(sourceHandle);
-    return tryOpaqueWritePixels(skiaGetCanvas(targetSurface), source,
+    SkiaCanvasAccess access(targetSurface);
+    return tryOpaqueWritePixels(access.get(), source,
         SkRect::MakeLTRB(srcLeft, srcTop, srcRight, srcBottom),
         SkRect::MakeLTRB(dstLeft, dstTop, dstRight, dstBottom), alphaMask, sourceOpacityState);
 }
@@ -1223,7 +1224,8 @@ int skia_image_backing_draw_geometry_to_surface(int32 targetSurface,
     const SkiaImageDrawPlanData* plan, float srcLeft, float srcTop, float srcRight,
     float srcBottom, float dstLeft, float dstTop, float dstRight, float dstBottom,
     bool allowPhysicalCopy, bool physicalCopyOnly, bool allowOpaqueWritePixels) {
-    SkCanvas* canvas = skiaGetCanvas(targetSurface);
+    SkiaCanvasAccess access(targetSurface);
+    SkCanvas* canvas = access.get();
     int status = 0;
     if (plan && plan->physicalIdentityEnabled) {
         status |= SKIA_IMAGE_DRAW_PHYSICAL_IDENTITY_ATTEMPT;
