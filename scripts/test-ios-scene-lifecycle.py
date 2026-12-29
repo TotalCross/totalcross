@@ -42,6 +42,7 @@ public class SceneProbe extends MainWindow {
   }
   private int restores;
   public void onMinimize() {
+    getGraphics().fillRect(0, 0, 8, 8); // exercise GPU admission while suspended
     record("minimize");
     // Hold the first callback across the return and layout on the main thread.
     if (restores == 0) {
@@ -85,9 +86,32 @@ def prepare(root, app, sdk, bundle):
     return target
 
 
-def simulate(device, app, bundle, evidence, cycles):
-    def control(action, *args):
-        return subprocess.check_output(["xcrun", "simctl", action, device, *args],
+def check_faults(trace):
+    # Reject an uninstrumented executable or a short-circuit around a fault.
+    cases = [("storage", n) for n in (2, 1, 2, 5, 11)]
+    cases += [(stage, 1) for stage in ("context", "buffers", "dimensions", "framebuffer", "skia")]
+    cases.append(("present", 2))
+    lines = trace.read_text(errors="replace").splitlines()
+    for index, (stage, count) in enumerate(cases):
+        if index:
+            paused = lines.index(f"TC610 {index - 1} paused")
+            blocked = lines.index(f"TC610 {index - 1} blocked")
+            active = lines.index(f"TC610 {index} active")
+            if not paused < blocked < active:
+                raise RuntimeError(f"missing blocked background draw before activation {index}")
+        prefix = f"TC610 {index} fail {stage} "
+        times = [int(line[len(prefix):]) for line in lines if line.startswith(prefix)]
+        if len(times) != count:
+            raise RuntimeError(f"activation {index} expected {count} {stage} failures, got {times}")
+        for n, (first, second) in enumerate(zip(times, times[1:])):
+            if second - first < min(16 << n, 1000):
+                raise RuntimeError(f"retry loop at activation {index}, times {times}")
+    print("PASS blocked background draws, injected failures and minimum retry intervals")
+
+
+def simulate(device, app, bundle, evidence, cycles, faults):
+    def control(action, *args, options=()):
+        return subprocess.check_output(["xcrun", "simctl", action, *options, device, *args],
                                        text=True, timeout=45)
 
     expected = []
@@ -128,7 +152,8 @@ def simulate(device, app, bundle, evidence, cycles):
     try:
         container = Path(control("get_app_container", bundle, "data").strip())
         log = container / "Documents/scene.log"
-        pid = control("launch", bundle)
+        trace = evidence.resolve() / "native.log"
+        pid = control("launch", bundle, options=(f"--stderr={trace}",))
         expect("start")
         frame(0)
         for index in range(1, cycles + 1):
@@ -145,6 +170,8 @@ def simulate(device, app, bundle, evidence, cycles):
         time.sleep(0.5)
         if log.read_text().split() != expected:
             raise RuntimeError("unexpected lifecycle callback after last restore")
+        if faults:
+            check_faults(trace)
         print(f"PASS one startup, {cycles} pairs and {cycles + 1} visible frames in one process")
     finally:
         if log and log.exists():
@@ -159,7 +186,11 @@ def main():
     parser.add_argument("device", help="dedicated booted simulator UDID")
     parser.add_argument("--evidence", type=Path, help="directory for screenshots and callback trace")
     parser.add_argument("--cycles", type=int, default=10)
+    parser.add_argument("--faults", action="store_true",
+                        help="verify a simulator built with -DTC_IOS_SCENE_TESTS=1")
     args = parser.parse_args()
+    if args.faults and args.cycles < 10:
+        parser.error("--faults needs at least ten cycles")
     if args.cycles < 1:
         parser.error("--cycles must be positive")
     bundle = "org.totalcross.sceneprobe.x" + uuid.uuid4().hex
@@ -168,7 +199,7 @@ def main():
         app = prepare(root, args.app, args.sdk.resolve(), bundle)
         evidence = args.evidence or root
         evidence.mkdir(parents=True, exist_ok=True)
-        simulate(args.device, app, bundle, evidence, args.cycles)
+        simulate(args.device, app, bundle, evidence, args.cycles, args.faults)
 
 
 if __name__ == "__main__":
