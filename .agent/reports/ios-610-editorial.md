@@ -107,13 +107,57 @@ initUI returns, including during nested event pumps.
   passed. The unsigned Release archive, laboratory template and deployed
   graphics IPA passed validate-ios-scenes.py with minimum 13.0 and SDK 27.3.
 
+## Third round after review of 1ec6a49d1
+
+The native Skia test found a red interior (FFFF0000) on blue before the
+first screen. Rounded rectangles and ellipses also filled their interiors.
+The paint style, antialiasing and 16-unit font default now belong to the
+existing static objects. No context, screen, clear or flush moved earlier.
+The macOS software test now reads FF0000FF inside and FF80007F on the edge
+before screen creation, after creation and after replacement. It also
+checks solid drawing after dash and gradient operations.
+
+Only iOS restore switches to mainContext. The program thread drains the
+scene queue outside the lock. Its nested executeMethod uses the same Java
+thread and preserves the caller's stack. A blocking Window.popup can now
+run pumpEvents on that context. The delivery guard still defers further
+lifecycle callbacks until the outer call returns. Minimize, other platforms
+and the rejection of non-main event pumps are unchanged.
+
+Run the existing simulator test with --dialogs and a fresh evidence folder.
+It needs Xcode, Ruby with xcodeproj and a dedicated booted simulator.
+
+    python3 scripts/test-ios-scene-lifecycle.py APP SDK UDID --dialogs --evidence DIR
+
+On the old iPhone 27.3 build the constructor image was red. The initUI
+dialog worked, but restore reported the wrong thread and stopped after
+opening the popup. A touch produced no return or visible dialog. With the
+fix, the four simulators above passed the constructor, initUI and restore
+checks. The blocking popup survived another Home cycle and rotation. A
+nested timer ran, a tap closed the popup, the Java caller caught a test
+exception and returned before the queued pair. A yellow frame, the cached
+blue image and a magenta interaction frame confirmed progress. The
+nonblocking and plain controls also passed in the original process.
+Screenshots are in dialogs.xcresult and the exact trace is in scene.log.
+
+The four normal ten-cycle runs and graphics interaction runs passed again.
+The 27.3 iPhone also passed the 28 injected failures and simulated scene
+disconnect. An isolated harness using a simulated graphics driver exercised
+100 contended suspensions and recovery after 10,000 failed attempts. The
+unsigned arm64 archive again passed the scene check for SDK 27.3 and
+minimum 13.0.
+
 ## Integration note
 
 A read-only merge check passed against master and the maintenance branch.
 The local 7.3.1 integration candidates at 9d2c72651b7c and 738d9e717ef9
 both overlap in skia_surface.cpp. When composing skia_setPixel, retain the
 SkiaCanvasAccess lifetime across the draw and the candidate's local SkPaint
-with kSrc. Repeat the candidate's alpha and readback tests after composition.
+with kSrc. An isolated macOS composition with 9d2c72651b7c passed
+the raster suite, including a pixel-aligned red border. With one guard
+through restore, alpha replacement yielded 80FF0000, transparent replacement
+00000000 and the next ordinary blend FF80007F. Repeat the alpha, readback
+and simulator checks on the actual integrated candidate.
 
 ## Limitations, Remaining Work, and Open Questions
 
