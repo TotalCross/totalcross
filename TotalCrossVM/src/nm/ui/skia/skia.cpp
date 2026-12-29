@@ -120,11 +120,20 @@ float __wrap_exp2f(float x) {
 
 sk_sp<SkSurface> surface;
 SkCanvas *canvas;
-SkPaint forePaint; // used for contours
-SkPaint backPaint; // used for fills
+// Java constructors can draw into raster images before a screen exists.
+// These defaults belong to the paints, independent of the drawable lifetime.
+static SkPaint makePaint(SkPaint::Style style) {
+    SkPaint paint;
+    paint.setStyle(style);
+    paint.setAntiAlias(true);
+    return paint;
+}
+
+SkPaint forePaint = makePaint(SkPaint::kStroke_Style);
+SkPaint backPaint = makePaint(SkPaint::kFill_Style);
 SkPaint alphaPaint; // used for alphaMask
 SkBitmap bitmap;
-SkFont   skFont;
+SkFont skFont(nullptr, 16);
 
 std::vector<sk_sp<SkTypeface>> typefaces;
 
@@ -191,17 +200,6 @@ int32_t initSkia(int w, int h, void * pixels, int pitch, uint32_t pixelformat)
 #else
     #error "Unsupported graphics backend"
 #endif
-    skFont.setSize(16);
-    // The forepaint is used for "draw" methods
-    forePaint.setStyle(SkPaint::kStroke_Style);
-    forePaint.setAntiAlias(true);
-    forePaint.setAntiAlias(true);
-
-    //the backpaint is used for "fill" methods
-    backPaint.setStyle(SkPaint::kFill_Style);
-    backPaint.setAntiAlias(true);
-
-    backPaint.setAntiAlias(true);
     canvas->clear(SK_ColorWHITE);
     flushSkia();
     return true;
