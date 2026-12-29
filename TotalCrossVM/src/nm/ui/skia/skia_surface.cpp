@@ -237,8 +237,9 @@ void skia_setPixel(int32 skiaSurface, int32 x, int32 y, Pixel pixel) {
     SKIA_TRACE()
     SkiaCanvasAccess access(skiaSurface);
     if (SkCanvas* targetCanvas = access.get()) {
-        // Raw pixel assignment must also replace opaque destinations.
+        // Raw assignment replaces the destination without changing subsequent fills.
         SkPaint paint;
+        paint.setStyle(SkPaint::kFill_Style);
         paint.setBlendMode(SkBlendMode::kSrc);
         paint.setColor(skiaColorFromPixel(pixel));
         targetCanvas->save();
