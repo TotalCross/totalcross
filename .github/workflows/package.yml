@@ -317,6 +317,14 @@ jobs:
         sparse-checkout-cone-mode: false
         persist-credentials: false
 
+    - name: Checkout Windows pixel probe
+      if: runner.os == 'Windows'
+      uses: actions/checkout@v6
+      with:
+        sparse-checkout: TotalCrossSDK/src/test/resources/logical-ui-scaling/ScaledPixelProbe.java
+        sparse-checkout-cone-mode: false
+        persist-credentials: false
+
     - name: Setup JDK 17
       uses: actions/setup-java@v5
       with:
@@ -442,3 +450,35 @@ jobs:
         python3 scripts/validate-ios-scenes.py --minimum-sdk 27 \
           'package-test/install/ios/Hello World.ipa' \
           --reference "$TOTALCROSS3_HOME/dist/vm/ios/TotalCross.ipa"
+
+
+    - name: Run scaled readback and raster checks with the packaged Win32 runtime
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $sdk = $env:TOTALCROSS3_HOME
+        $cp = "$sdk/dist/totalcross-sdk.jar;$sdk/dist/libs/*"
+        $work = New-Item -ItemType Directory -Path 'pixel-test'
+        javac --release 8 -proc:none -cp $cp -d $work.FullName TotalCrossSDK/src/test/resources/logical-ui-scaling/ScaledPixelProbe.java
+        if ($LASTEXITCODE -ne 0) { throw 'Pixel probe compilation failed' }
+        Push-Location $work.FullName
+        try {
+          java -cp $cp tc.Deploy ScaledPixelProbe.class -win32 /n ScaledPixelProbe
+          if ($LASTEXITCODE -ne 0) { throw 'Pixel probe deploy failed' }
+          $app = (Resolve-Path 'install/win32').Path
+          if ((Get-FileHash "$app/tcvm.dll").Hash -ne (Get-FileHash "$sdk/dist/vm/win32/tcvm.dll").Hash) {
+            throw 'Pixel probe did not receive the packaged VM'
+          }
+          $process = Start-Process -FilePath "$app/ScaledPixelProbe.exe" -WorkingDirectory $app -PassThru
+          if (-not $process.WaitForExit(120000)) {
+            $process.Kill()
+            throw 'Pixel probe timed out'
+          }
+          if ($process.ExitCode -ne 0) { throw "Pixel probe exited with $($process.ExitCode)" }
+          $result = Get-Content -LiteralPath "$app/tc-pixel-pass.txt" -Raw
+          if ($result -cne 'TC_SCALED_READBACK_AND_RASTER_PASS') { throw 'Missing pixel checks' }
+          Write-Host $result
+        } finally {
+          Pop-Location
+        }
