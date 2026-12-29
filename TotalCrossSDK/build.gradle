@@ -3255,6 +3255,14 @@ task sourcesJar(type: Jar) {
     archiveClassifier = 'sources'
     from(sourceSets.main.allSource) {
         exclude 'tc/**', '**/*4A.java', '**/*4D.java'
+        // Keep the JFlex input relative in published sources. The generated
+        // comment in the vendored lexer contains its author's home directory.
+        filesMatching('org/json/simple/parser/Yylex.java') {
+            filter { String line ->
+                line.replaceFirst('^ [*] <tt>/.*/json-simple/src/main/lex/json[.]lex</tt>$',
+                                  ' * <tt>src/main/lex/json.lex</tt>')
+            }
+        }
     }
 }
 javadoc.finalizedBy(sourcesJar)
