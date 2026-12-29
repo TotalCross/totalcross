@@ -15,13 +15,20 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.GraphicsEnvironment;
+import java.util.Arrays;
+import java.util.concurrent.ConcurrentLinkedQueue;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 import tc.preview.PreviewFrame;
 import tc.preview.PreviewFrameSink;
+import totalcross.ui.Container;
+import totalcross.ui.Control;
 import totalcross.ui.MainWindow;
+import totalcross.ui.event.Event;
+import totalcross.ui.event.PenEvent;
+import totalcross.ui.gfx.Graphics;
 import totalcross.ui.Window;
 
 class LauncherPreviewLifecycleTest {
@@ -86,6 +93,74 @@ class LauncherPreviewLifecycleTest {
     assertDoesNotThrow(() -> activeRuntime.getSimulatorCore().alert("preview alert fallback"));
     assertDoesNotThrow(activeRuntime::stop);
     activeRuntime = null;
+  }
+
+  @Test
+  void resizeLaysOutTheSelectionBeforePublishingTheFirstFrame() {
+    ConcurrentLinkedQueue<PreviewFrame> frames = new ConcurrentLinkedQueue<>();
+    activeRuntime = start(ResizeApp.class, frames::add, "320x240x32");
+    ResizeApp app = (ResizeApp) MainWindow.getMainWindow();
+    Container pane = new Container() {
+      @Override
+      public void onPaint(Graphics g) {
+        g.backColor = 0x336655;
+        g.fillRect(0, 0, width, height);
+      }
+    };
+    Control center = new Control() {
+      @Override
+      public void onEvent(Event event) {
+        if (event.type == PenEvent.PEN_DOWN) {
+          app.presses++;
+        }
+      }
+
+      @Override
+      public void onPaint(Graphics g) {
+        g.backColor = 0xEE2211;
+        g.fillRect(0, 0, width, height);
+      }
+    };
+    activeRuntime.showContainer(pane);
+    activeRuntime.getSimulatorCore().eventLoop.invoke(() -> pane.add(center, Control.CENTER, Control.CENTER, 20, 20));
+    int initialChanges = app.changes;
+    int[][] sizes = {{320, 240, 1}, {400, 300, 1}, {480, 360, 1}, {320, 240, 1},
+        {240, 320, 1}, {240, 320, 2}, {320, 240, 1}};
+    for (int i = 0; i < sizes.length; ++i) {
+      int w = sizes[i][0], h = sizes[i][1], scale = sizes[i][2];
+      frames.clear();
+      activeRuntime.resize(w, h, scale);
+      PreviewFrame frame = frames.stream()
+          .filter(f -> f.getWidth() == w * scale && f.getHeight() == h * scale && f.getDensity() == scale)
+          .findFirst().orElseThrow();
+      assertSame(app, MainWindow.getMainWindow());
+      assertEquals(w, pane.getWidth());
+      assertEquals(h, pane.getHeight());
+      assertEquals(initialChanges + i, app.changes);
+      assertSame(center, pane.findChild(w / 2, h / 2));
+      assertSame(pane, pane.findChild(w / 2 + 11, h / 2));
+      activeRuntime.pointer(w / 2, h / 2, 1, true);
+      activeRuntime.pointer(w / 2, h / 2, 1, false);
+      activeRuntime.pointer(5, 5, 1, true);
+      activeRuntime.pointer(5, 5, 1, false);
+      activeRuntime.getSimulatorCore().eventLoop.invoke(() -> {});
+      assertEquals(i + 1, app.presses);
+      int[] pixels = frame.copyPixels();
+      assertEquals(0xEE2211, pixels[h * scale / 2 * frame.getStride() + w * scale / 2] & 0xFFFFFF);
+      assertEquals(400 * scale * scale, Arrays.stream(pixels).filter(v -> (v & 0xFFFFFF) == 0xEE2211).count());
+      assertEquals((w * h - 400) * scale * scale, Arrays.stream(pixels).filter(v -> (v & 0xFFFFFF) == 0x336655).count());
+    }
+  }
+
+  public static final class ResizeApp extends MainWindow {
+    int changes;
+    int presses;
+
+    @Override
+    public void screenResized() {
+      changes++;
+      super.screenResized();
+    }
   }
 
   @Test
