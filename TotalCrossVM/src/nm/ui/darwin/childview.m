@@ -31,9 +31,19 @@ static uint64_t nowMillis(void)
    return clock_gettime_nsec_np(CLOCK_MONOTONIC) / 1000000;
 }
 
+#if TARGET_OS_SIMULATOR && defined(TC_IOS_SCENE_TESTS)
+#include "../../../tests/ios_scene_faults.h"
+#else
+#define testSceneBlocked() ((void)0)
+#define testSceneTransition(active) ((void)0)
+#define testSceneFailure(stage) NO
+#endif
+
 void TCSetSceneActive(BOOL active)
 {
    pthread_mutex_lock(&gpu);
+   if (drawable.active != active)
+      testSceneTransition(active);
    if (!active && drawable.active)
    {
       tcInvalidateDrawable(&drawable);
@@ -67,6 +77,7 @@ int TCGraphicsBegin(void)
       gscreen->surfaceReady = false;
       tcDrawableFailed(&drawable, nowMillis());
    }
+   testSceneBlocked();
    pthread_mutex_unlock(&gpu);
    return 0;
 }
@@ -113,18 +124,18 @@ static BOOL bindDrawable(void)
 {
    if (!context)
       context = [[EAGLContext alloc] initWithAPI:kEAGLRenderingAPIOpenGLES2];
-   if (!context || ![EAGLContext setCurrentContext:context])
+   if (!context || testSceneFailure("context") || ![EAGLContext setCurrentContext:context])
       return NO;
 
    // Retire the old Skia wrapper before replacing its underlying storage.
    discardBuffers();
    glGenFramebuffers(1, &framebuffer);
    glGenRenderbuffers(1, &renderbuffer);
-   if (glGetError() != GL_NO_ERROR || !framebuffer || !renderbuffer)
+   if (glGetError() != GL_NO_ERROR || !framebuffer || !renderbuffer || testSceneFailure("buffers"))
       return NO;
    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
    glBindRenderbuffer(GL_RENDERBUFFER, renderbuffer);
-   if (glGetError() != GL_NO_ERROR ||
+   if (glGetError() != GL_NO_ERROR || testSceneFailure("storage") ||
        ![context renderbufferStorage:GL_RENDERBUFFER fromDrawable:drawableLayer])
       return NO;
 
@@ -132,14 +143,14 @@ static BOOL bindDrawable(void)
    GLint width = 0, height = 0;
    glGetRenderbufferParameteriv(GL_RENDERBUFFER, GL_RENDERBUFFER_WIDTH, &width);
    glGetRenderbufferParameteriv(GL_RENDERBUFFER, GL_RENDERBUFFER_HEIGHT, &height);
-   if (width != drawable.width || height != drawable.height ||
-       glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE ||
+   if (width != drawable.width || height != drawable.height || testSceneFailure("dimensions") ||
+       glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE || testSceneFailure("framebuffer") ||
        glGetError() != GL_NO_ERROR)
       return NO;
 
    glViewport(0, 0, width, height);
    return glGetError() == GL_NO_ERROR &&
-      initSkia(width, height, NULL, width * 4, gscreen->pixelformat) &&
+      initSkia(width, height, NULL, width * 4, gscreen->pixelformat) && !testSceneFailure("skia") &&
       glGetError() == GL_NO_ERROR;
 }
 
@@ -184,7 +195,8 @@ void graphicsUpdateScreenIOS(void)
       return;
    flushSkia();
    glBindRenderbuffer(GL_RENDERBUFFER, renderbuffer);
-   if (glGetError() == GL_NO_ERROR && [context presentRenderbuffer:GL_RENDERBUFFER])
+   if (glGetError() == GL_NO_ERROR && !testSceneFailure("present") &&
+       [context presentRenderbuffer:GL_RENDERBUFFER])
       drawable.delay = 0;
    else
    {
