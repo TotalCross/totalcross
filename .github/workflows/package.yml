@@ -309,6 +309,14 @@ jobs:
             runner: ubuntu-22.04
 
     steps:
+    - name: Checkout iOS artifact validator
+      if: runner.os == 'macOS'
+      uses: actions/checkout@v6
+      with:
+        sparse-checkout: scripts/validate-ios-scenes.py
+        sparse-checkout-cone-mode: false
+        persist-credentials: false
+
     - name: Setup JDK 17
       uses: actions/setup-java@v5
       with:
@@ -427,3 +435,10 @@ jobs:
             throw "Expected deploy directory not found: $path"
           }
         }
+
+    - name: Verify scene registration after iOS deployment
+      if: runner.os == 'macOS'
+      run: |
+        python3 scripts/validate-ios-scenes.py --minimum-sdk 27 \
+          'package-test/install/ios/Hello World.ipa' \
+          --reference "$TOTALCROSS3_HOME/dist/vm/ios/TotalCross.ipa"
