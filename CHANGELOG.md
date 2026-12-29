@@ -12,6 +12,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.3.1] - Unreleased
+
+### Fixed
+
+- Keep gradient opacity and the vertical radius of pie sectors across zero
+  degrees (#595). Preserve shading alpha without overlapping bands (#601).
+- Honor image opacity and align single-pixel Skia strokes (#602).
+- Read scaled Skia pixels at translated logical coordinates.
+- Lay out controls before publishing a resized preview frame (#607).
+- Pass a BCP 47 language tag to the Android speech recognizer and verify
+  the preferred recognition locale on iOS.
+
+### Tests
+
+- Cover explicit native compatibility bridges (#605), clipped shading,
+  wrapped pie geometry and scaled pixel reads.
+
 ## [7.3.0] - 2026-12-11
 
 For migration guidance, measured results, platform/store compatibility details, and the full release overview, see [the 7.3.0 release notes](docs/releases/7.3.0.md).
