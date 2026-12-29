@@ -686,6 +686,19 @@ static bool testRasterDefaults(const char* phase) {
     skia_drawRect(id, 8, 8, 16, 16, red);
     ok &= expectEqual(skia_getPixel(id, 16, 16), blue, "fill after gradient");
     ok &= expectEqual(skia_getPixel(id, 8, 16), edge, "stroke after dash");
+
+    // Assign over opaque blue, then verify that ordinary fills still compose.
+    skia_fillRect(id, 0, 0, 3, 1, blue);
+    skia_setPixel(id, 0, 0, 0x80FF0000);
+    skia_setPixel(id, 1, 0, 0);
+    skia_fillRect(id, 2, 0, 1, 1, 0x80FF0000);
+    const Pixel replaced = skia_getPixel(id, 0, 0);
+    const Pixel cleared = skia_getPixel(id, 1, 0);
+    const Pixel blended = skia_getPixel(id, 2, 0);
+    std::printf("%s pixels %08X %08X %08X\n", phase, replaced, cleared, blended);
+    ok &= expectEqual(replaced, 0x80FF0000, "replace opaque with translucent");
+    ok &= expectEqual(cleared, 0x00000000, "replace opaque with transparent");
+    ok &= expectEqual(blended, 0xFF80007F, "source over after pixel replacement");
     skia_deleteBitmap(id);
     return ok;
 }
