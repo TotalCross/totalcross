@@ -1,4 +1,4 @@
-// Copyright (C) 2014-2020 TotalCross Global Mobile Platform Ltda.
+// Copyright (C) 2014-2021 TotalCross Global Mobile Platform Ltda.
 // Copyright (C) 2022-2026 Amalgam Solucoes em TI Ltda
 //
 // SPDX-License-Identifier: LGPL-2.1-only
@@ -9,6 +9,7 @@
 #import <Speech/Speech.h>
 #import <UIKit/UIKit.h>
 #include "xtypes.h"
+#import "speech_locale.h"
 
 static SystemSoundID sound;
 static char lastSound[MAX_PATHNAME];
@@ -190,8 +191,11 @@ static TCSpeechInput *activeSpeechInput; // Main queue only.
 - (void)startRecording
 {
    if (_completed) return;
-   _recognizer = [[SFSpeechRecognizer alloc] initWithLocale:[NSLocale currentLocale]];
-   if (!_recognizer || !_recognizer.isAvailable)
+   NSLocale *locale = tcSpeechLocale(NSLocale.preferredLanguages, NSLocale.currentLocale,
+                                       SFSpeechRecognizer.supportedLocales);
+   if (locale)
+      _recognizer = [[SFSpeechRecognizer alloc] initWithLocale:locale];
+   if (!_recognizer.isAvailable || !tcSpeechMatches(locale, _recognizer.locale))
    {
       [self cancel];
       return;
