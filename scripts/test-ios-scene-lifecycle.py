@@ -21,7 +21,7 @@ from pathlib import Path
 PROBE = """import totalcross.io.File;
 import totalcross.sys.Settings;
 import totalcross.sys.Convert;
-import totalcross.ui.Label;
+import totalcross.sys.Vm;
 import totalcross.ui.MainWindow;
 
 public class SceneProbe extends MainWindow {
@@ -37,11 +37,23 @@ public class SceneProbe extends MainWindow {
   }
 
   public void initUI() {
-    add(new Label("SceneProbe"), CENTER, CENTER);
+    setBackColor(0x00ff00);
     record("start");
   }
-  public void onMinimize() { record("minimize"); }
-  public void onRestore() { record("restore"); }
+  private int restores;
+  public void onMinimize() {
+    record("minimize");
+    // Hold the first callback across the return and layout on the main thread.
+    if (restores == 0) {
+      Vm.sleep(2500);
+      record("finished");
+    }
+  }
+  public void onRestore() {
+    setBackColor((++restores & 1) == 1 ? 0x0000ff : 0x00ff00);
+    repaintNow();
+    record("restore");
+  }
 }
 """
 
@@ -73,7 +85,7 @@ def prepare(root, app, sdk, bundle):
     return target
 
 
-def simulate(device, app, bundle):
+def simulate(device, app, bundle, evidence, cycles):
     def control(action, *args):
         return subprocess.check_output(["xcrun", "simctl", action, device, *args],
                                        text=True, timeout=45)
@@ -92,23 +104,51 @@ def simulate(device, app, bundle):
         if events != expected:
             raise RuntimeError(f"expected {expected}, received {events}, log tail {data[-450:]}")
 
+    def frame(index):
+        # Sample the entire screen. System chrome cannot satisfy the threshold.
+        path = evidence / f"frame-{index:02d}.png"
+        bitmap = evidence / "sample.bmp"
+        deadline = time.monotonic() + 12
+        while True:
+            control("io", "screenshot", str(path))
+            subprocess.run(["sips", "-z", "1", "1", "-s", "format", "bmp", path,
+                            "--out", bitmap], check=True, stdout=subprocess.DEVNULL)
+            data = bitmap.read_bytes()
+            start = int.from_bytes(data[10:14], "little")
+            blue, green, red = data[start:start + 3]
+            if (blue if index % 2 else green) > 200 and max(red, green if index % 2 else blue) < 80:
+                print(f"frame {index} RGB {red} {green} {blue}", flush=True)
+                return
+            if time.monotonic() >= deadline:
+                raise RuntimeError(f"stale or missing frame {index}, RGB {red} {green} {blue}")
+            time.sleep(0.2)
+
     control("install", app)
+    log = None
     try:
         container = Path(control("get_app_container", bundle, "data").strip())
         log = container / "Documents/scene.log"
         pid = control("launch", bundle)
         expect("start")
-        for _ in range(3):
+        frame(0)
+        for index in range(1, cycles + 1):
             control("launch", "com.apple.Preferences")
             expect("minimize")
             if control("launch", bundle) != pid:
                 raise RuntimeError("process restarted during scene transition")
+            if index == 1:
+                if "finished" in log.read_text():
+                    raise RuntimeError("missed the slow minimize overlap")
+                expected.append("finished")
             expect("restore")
+            frame(index)
         time.sleep(0.5)
         if log.read_text().split() != expected:
             raise RuntimeError("unexpected lifecycle callback after last restore")
-        print("PASS: one startup, three minimize/restore pairs in one process")
+        print(f"PASS one startup, {cycles} pairs and {cycles + 1} visible frames in one process")
     finally:
+        if log and log.exists():
+            shutil.copyfile(log, evidence / "scene.log")
         control("uninstall", bundle)
 
 
@@ -117,12 +157,18 @@ def main():
     parser.add_argument("app", type=Path, help="Release-iphonesimulator/TotalCross.app")
     parser.add_argument("sdk", type=Path, help="packaged TotalCross SDK with iOS template")
     parser.add_argument("device", help="dedicated booted simulator UDID")
+    parser.add_argument("--evidence", type=Path, help="directory for screenshots and callback trace")
+    parser.add_argument("--cycles", type=int, default=10)
     args = parser.parse_args()
+    if args.cycles < 1:
+        parser.error("--cycles must be positive")
     bundle = "org.totalcross.sceneprobe.x" + uuid.uuid4().hex
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         app = prepare(root, args.app, args.sdk.resolve(), bundle)
-        simulate(args.device, app, bundle)
+        evidence = args.evidence or root
+        evidence.mkdir(parents=True, exist_ok=True)
+        simulate(args.device, app, bundle, evidence, args.cycles)
 
 
 if __name__ == "__main__":
