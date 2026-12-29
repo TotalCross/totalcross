@@ -9,7 +9,6 @@
 #import "tcvm.h"
 #import "startup.h"
 #import "libtcvm.h"
-#import <OpenGLES/EAGL.h>
 #import "nm/firebase/firebase.h"
 
 extern const char totalcrossBuildIdentityMarker[];
@@ -23,19 +22,11 @@ extern const char totalcrossSourceTreeMarker[];
     if (totalcrossBuildIdentityMarker[0] != 'T' || totalcrossSourceTreeMarker[0] != 'T') {
         return -1;
     }
-    int32 ret = startVM(appName, context);
-    // Transfer the context before the detached program thread can draw.
-    [EAGLContext setCurrentContext:nil];
-    return ret;
+    return startVM(appName, context);
 }
 
 + (NSInteger) startProgram:(Context) context
 {
-    if (deviceCtx)
-    {
-        extern void graphicsSetupIOS(void);
-        graphicsSetupIOS();
-    }
     return startProgram(context);
 }
 

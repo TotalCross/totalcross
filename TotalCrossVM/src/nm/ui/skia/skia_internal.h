@@ -104,17 +104,29 @@ struct SkiaImageSurface {
 
 extern std::vector<std::unique_ptr<SkiaImageSurface>> imageSurfaces;
 
+#if TC_OS_IOS
+#include "../darwin/ios_graphics.h"
+#endif
 
-// Keep canvas access scoped to the operation, including GPU readbacks.
+// The screen lease covers the entire operation, including GPU readbacks.
+// Raster image canvases are independent of the scene.
 class SkiaCanvasAccess {
 public:
     explicit SkiaCanvasAccess(int32 surfaceId);
     SkiaCanvasAccess(const SkiaCanvasAccess&) = delete;
     SkiaCanvasAccess& operator=(const SkiaCanvasAccess&) = delete;
+    ~SkiaCanvasAccess() {
+#if TC_OS_IOS
+        if (locked) TCGraphicsEnd();
+#endif
+    }
     SkCanvas* get() const { return value; }
 
 private:
     SkCanvas* value = nullptr;
+#if TC_OS_IOS
+    bool locked = false;
+#endif
 };
 
 SkBitmap* skiaGetBitmap(int32 surfaceId);

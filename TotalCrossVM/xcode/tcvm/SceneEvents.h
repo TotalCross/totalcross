@@ -8,3 +8,4 @@
 extern UIWindow *window;
 void TCQueueVMCallback(dispatch_block_t callback);
 void TCSetSceneBackground(BOOL background);
+void TCSetSceneActive(BOOL active);
