@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Start TotalCross applications on iOS 27 with a single UIKit scene.
+  Rebuild and re-sign existing apps with the updated iOS template (#610).
 - Keep gradient opacity and the vertical radius of pie sectors across zero
   degrees (#595). Preserve shading alpha without overlapping bands (#601).
 - Honor image opacity and align single-pixel Skia strokes (#602).
