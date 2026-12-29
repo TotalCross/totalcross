@@ -48,6 +48,8 @@ static void checkTimer(Context currentContext)
          // MainWindow.appStarting schedules initUI on the first tick. Nested
          // pumps (e.g. a modal in initUI) must not release callbacks early.
          static bool firstTick = true;
+         if (firstTick && !iphone_privateCanStartUI())
+            return;
          bool initializing = firstTick;
          firstTick = false;
 #endif
@@ -108,8 +110,6 @@ void pumpEvents(Context currentContext)
    }
 }
 
-void graphicsSetupIOS();
-
 void mainEventLoop(Context currentContext)
 {
    // now that the Main class was load, it's safe to get these methods
@@ -118,9 +118,6 @@ void mainEventLoop(Context currentContext)
    onMinimize = getMethod(OBJ_CLASS(mainClass), true, "_onMinimize", 0);
    onRestore = getMethod(OBJ_CLASS(mainClass), true, "_onRestore", 0);
 
-#if TC_OS_IOS
-    graphicsSetupIOS(); // start the opengl context in the same thread of the events
-#endif
    if (_onTimerTick == null || _postEvent == null || onMinimize == null || onRestore == null) // unlikely to occur...
       throwException(currentContext, RuntimeException, "Can't find event methods.");
    else

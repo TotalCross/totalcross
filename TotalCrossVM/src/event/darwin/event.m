@@ -31,11 +31,6 @@ void iphone_privateUIStarted(void)
    }
 }
 
-static BOOL sceneInBackground; // VM event thread only
-static BOOL retryingDrawable;
-
-void iphone_privateSetSurfaceWillChange(int32 willChange);
-
 // UIKit may deliver notifications before a scene exists. Only the VM event
 // thread can safely call Java, after the first timer returns.
 void TCQueueVMCallback(dispatch_block_t callback)
@@ -53,15 +48,8 @@ void TCQueueVMCallback(dispatch_block_t callback)
 void TCSetSceneBackground(BOOL background)
 {
    TCQueueVMCallback(^{
-      sceneInBackground = background;
-      if (background)
-         iphone_privateSetSurfaceWillChange(true);
       postOnMinimizeOrRestore(background);
    });
-
-   // The layer may have lost its backing even when the bounds are unchanged.
-   if (!background)
-      [(MainViewController *)window.rootViewController refreshSceneDrawable];
 }
 
 bool allowMainThread()
@@ -75,8 +63,10 @@ int32 iphone_privateIsEventAvailable()
       return 1;
    @synchronized ([MainViewController class])
    {
-      return uiStarted && !deliveringCallbacks && pendingCallbacks.count > 0;
+      if (uiStarted && !deliveringCallbacks && pendingCallbacks.count)
+         return 1;
    }
+   return TCDrawableDue();
 }
 
 void setEditText(Context currentContext, TCObject control, NSString *str);
@@ -124,6 +114,21 @@ void iphone_privatePumpEvent(Context currentContext)
       }
    }
 
+   // A restore may have arrived during onMinimize. Leave the layout
+   // pending until the next batch has delivered that transition. Nested
+   // pumps in a modal still need to be able to draw the active scene.
+   BOOL canApply;
+   @synchronized ([MainViewController class])
+   {
+      canApply = deliveringCallbacks || !uiStarted || !pendingCallbacks.count;
+   }
+   if (keepRunning && canApply)
+   {
+      ScreenChangeFlags changes = TCApplyDrawable();
+      if (changes)
+         screenChangeCommitted(currentContext, changes);
+   }
+
    NSArray* events = [DEVICE_CTX->_mainview getEvents];
    for (NSDictionary *event in events)
    {
@@ -166,42 +171,6 @@ void iphone_privatePumpEvent(Context currentContext)
             [[event objectForKey:@"left"] intValue],
             [[event objectForKey:@"bottom"] intValue],
             [[event objectForKey:@"right"] intValue]);
-      }
-      else
-      if([type isEqualToString:@"screenChange"])
-      {
-         // After startup only this thread owns the EAGL context. UIKit
-         // passes the layer and scale while laying out the attached view.
-         if (sceneInBackground)
-            continue;
-         iphone_privateSetSurfaceWillChange(true);
-         CGSize size = [DEVICE_CTX->_childview resizeGLDrawable:event[@"drawable"]];
-         if (size.width <= 0 || size.height <= 0)
-         {
-            // Reattachment can precede the first usable Core Animation
-            // transaction. Allow one deferred retry, never spin on failure.
-            if (!retryingDrawable)
-            {
-               retryingDrawable = YES;
-               MainViewController *controller = DEVICE_CTX->_mainview;
-               dispatch_async(dispatch_get_main_queue(), ^{
-                  if (controller.view.window.windowScene)
-                     [controller refreshSceneDrawable];
-               });
-            }
-            continue;
-         }
-         retryingDrawable = NO;
-         screenContentScale = [event[@"scale"] doubleValue];
-         TScreenConfiguration config = {
-            .width = size.width, .height = size.height,
-            .contentScale = screenContentScale, .fontScale = screen.fontScale,
-            .deviceFontHeight = screen.deviceFontHeight,
-            .generation = screen.surfaceGeneration, .surfaceReady = true,
-            .nativeSurfaceChanged = true
-         };
-         screenApplyConfiguration(&screen, &config);
-         screenChangeCommitted(currentContext, screenConsumePendingChanges(&screen));
       }
       else
       if([type isEqualToString:@"keyPress"]) //flsobral@tc126_59: now we support text edition directly in TotalCross controls!
