@@ -14,7 +14,7 @@ static bool isNativeImageBacking(TCObject backing)
       "totalcross.ui.image.NativeImageBacking");
 }
 
-static int32 skiaSurfaceForGraphics(TCObject g)
+static int32 skiaSurfaceIdForGraphics(TCObject g)
 {
    int32 surfaceId;
    if (!Graphics_isImageSurface(g))
@@ -50,6 +50,12 @@ static int32 skiaSurfaceForGraphics(TCObject g)
       }
    }
 
+   return surfaceId;
+}
+
+static int32 skiaSurfaceForGraphics(TCObject g)
+{
+   int32 surfaceId = skiaSurfaceIdForGraphics(g);
    if (surfaceId != SKIA_INVALID_SURFACE_ID)
       skia_setSurfaceScale(surfaceId, Graphics_contentScale(g));
    return surfaceId;
@@ -556,6 +562,41 @@ static void drawSurface(Context currentContext, TCObject dstSurf, TCObject srcSu
 }
 #endif
 
+#ifdef SKIA_H
+// Match Graphics.scaleBackingEdge. Round both ends independently so adjacent
+// logical pixels partition the backing even at fractional content scales.
+static int32 skiaPixelEdge(int32 edge, double scale)
+{
+   if (scale == 1)
+      return edge;
+   double physical = floor(edge * scale + 0.5);
+   return physical >= 0 && physical <= INT32_MAX ? (int32)physical : -1;
+}
+
+static bool translatePixelInClip(TCObject g, int32 *x, int32 *y)
+{
+   int64 tx = (int64)*x + Graphics_transX(g);
+   int64 ty = (int64)*y + Graphics_transY(g);
+   if (tx < 0 || ty < 0 || tx < Graphics_clipX1(g) || tx >= Graphics_clipX2(g)
+       || ty < Graphics_clipY1(g) || ty >= Graphics_clipY2(g))
+      return false;
+   *x = (int32)tx;
+   *y = (int32)ty;
+   return true;
+}
+
+static int32 getPixel(TCObject g, int32 x, int32 y)
+{
+   if (!translatePixelInClip(g, &x, &y))
+      return -1;
+   double scale = Graphics_contentScale(g);
+   x = skiaPixelEdge(x, scale);
+   y = skiaPixelEdge(y, scale);
+   if (x < 0 || y < 0)
+      return -1;
+   return skia_getPixel(skiaSurfaceIdForGraphics(g), x, y);
+}
+#else
 //   Device specific routine.
 //   Gets the color value of the pixel, using the current translation
 //   Returns -1 if error (out of clip bounds)
@@ -567,21 +608,6 @@ static int32 getPixel(TCObject g, int32 x, int32 y)
    if (Graphics_clipX1(g) <= x && x < Graphics_clipX2(g) && Graphics_clipY1(g) <= y && y < Graphics_clipY2(g))
    {
       PixelConv p;
-#ifdef SKIA_H
-        // Translation and clipping are logical. SkCanvas::readPixels reads
-        // physical backing pixels, ignoring the canvas transform.
-        double scale = Graphics_contentScale(g);
-        if (scale != 1)
-        {
-            double px = floor(x * scale + 0.5);
-            double py = floor(y * scale + 0.5);
-            if (!(px >= 0 && px <= INT32_MAX && py >= 0 && py <= INT32_MAX))
-                return -1;
-            x = (int32)px;
-            y = (int32)py;
-        }
-        return skia_getPixel(skiaSurfaceForGraphics(g), x, y);
-#else
 #ifdef __gl2_h_
       if (Graphics_useOpenGL(g))
          return glGetPixel(x,y);
@@ -589,12 +615,10 @@ static int32 getPixel(TCObject g, int32 x, int32 y)
 #endif
          p.pixel = getGraphicsPixels(g)[y * Graphics_pitch(g) + x];
       ret = (p.r << 16) | (p.g << 8) | p.b;
-#endif
    }
    return ret;
 }
 
-#ifndef SKIA_H
 static PixelConv getPixelConv(TCObject g, int32 x, int32 y)
 {
    PixelConv p;
@@ -646,12 +670,19 @@ static void setPixel(Context currentContext, TCObject g, int32 x, int32 y, Pixel
 #else
 static void setPixel(Context currentContext, TCObject g, int32 x, int32 y, Pixel pixel)
 {
-   x += Graphics_transX(g);
-   y += Graphics_transY(g);
-   skia_setClip(skiaSurfaceForGraphics(g), Get_Clip(g));
-   skia_setPixel(skiaSurfaceForGraphics(g), x, y, pixel | Graphics_alpha(g));
-   skia_restoreClip(skiaSurfaceForGraphics(g));
+   if (!translatePixelInClip(g, &x, &y))
+      return;
 
-   markPhysicalDirty(currentContext, g, x, y, 1, 1);
+   double scale = Graphics_contentScale(g);
+   int32 left = skiaPixelEdge(x, scale);
+   int32 top = skiaPixelEdge(y, scale);
+   int32 right = skiaPixelEdge(x + 1, scale);
+   int32 bottom = skiaPixelEdge(y + 1, scale);
+   if (left < 0 || top < 0 || right <= left || bottom <= top)
+      return;
+
+   if (skia_setPixelCell(skiaSurfaceIdForGraphics(g), left, top, right - left, bottom - top,
+                         pixel | Graphics_alpha(g)))
+      markPhysicalDirty(currentContext, g, left, top, right - left, bottom - top);
 }
 #endif
