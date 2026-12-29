@@ -5,6 +5,10 @@
 #include "skia.h"
 #include "skia_image_backing.h"
 
+#if TC_GRAPHICS_SOFTWARE && TC_WINDOWING_SDL
+#include <SDL2/SDL_pixels.h>
+#endif
+
 #include <cstdio>
 #include <cstdint>
 #include <fstream>
@@ -654,7 +658,53 @@ static bool testOpaqueWritePixelsPlanHit() {
     return true;
 }
 
+static bool testRasterDefaults(const char* phase) {
+    const Pixel blue = 0xFF0000FF, red = 0xFFFF0000, green = 0xFF00FF00;
+    Pixel pixels[32 * 32] = {};
+    const int id = skia_makeBitmap(-1, pixels, 32, 32);
+    if (id < 0) return false;
+
+    skia_fillRect(id, 0, 0, 32, 32, blue);
+    skia_drawRect(id, 4, 4, 24, 24, red);
+    const Pixel center = skia_getPixel(id, 16, 16);
+    const Pixel edge = skia_getPixel(id, 4, 16);
+    std::printf("%s raster center %08X edge %08X\n", phase, center, edge);
+    // An antialiased hairline at an integer coordinate straddles two pixels.
+    bool ok = expectEqual(center, blue, "outline interior")
+        && expectEqual(skia_getPixel(id, 1, 1), blue, "outline exterior")
+        && (edge & 0x00FF0000) && (edge & 0xFF) && !(edge & 0xFF00);
+
+    skia_fillRect(id, 8, 8, 16, 16, green);
+    skia_drawRoundRect(id, 6, 6, 20, 20, 3, red);
+    ok &= expectEqual(skia_getPixel(id, 16, 16), green, "round outline over fill");
+    skia_ellipseDrawAndFill(id, 16, 16, 8, 8, red, blue, false, false);
+    ok &= expectEqual(skia_getPixel(id, 16, 16), green, "ellipse outline");
+    skia_drawDottedLine(id, 0, 0, 31, 0, red, green);
+    skia_ellipseDrawAndFill(id, 16, 16, 8, 8, red, blue, true, true);
+    skia_fillRoundRect(id, 4, 4, 24, 24, 3, blue);
+    skia_drawRect(id, 8, 8, 16, 16, red);
+    ok &= expectEqual(skia_getPixel(id, 16, 16), blue, "fill after gradient");
+    ok &= expectEqual(skia_getPixel(id, 8, 16), edge, "stroke after dash");
+    skia_deleteBitmap(id);
+    return ok;
+}
+
+static bool testRasterLifecycle() {
+    bool ok = testRasterDefaults("before screen");
+#if TC_GRAPHICS_SOFTWARE && TC_WINDOWING_SDL
+    Pixel screen[32 * 32] = {};
+    for (int size : {16, 32}) {
+        if (!initSkia(size, size, screen, size * sizeof(Pixel), SDL_PIXELFORMAT_ARGB8888))
+            return false;
+        ok &= testRasterDefaults(size == 16 ? "first screen" : "replacement screen");
+    }
+    destroySkiaScreen();
+#endif
+    return ok;
+}
+
 int main(int argc, char** argv) {
+    if (!testRasterLifecycle()) return 1;
     if (argc > 1) {
         if (!testTypefaceRegistry(argv[1]) || !testBoldStyle(argv[1])) {
             return 1;
