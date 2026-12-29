@@ -339,6 +339,8 @@ void skia_fontMetrics(int32 typefaceIndex, double fontSize, int32 bold, double* 
 
 
 void skia_shiftScreen(float w, float h, float glShiftY) {
+    SkiaCanvasAccess access(SKIA_SCREEN_SURFACE_ID);
+    if (!access.get()) return;
     canvas->restoreToCount(1);
 
     // resets the matrix before translating

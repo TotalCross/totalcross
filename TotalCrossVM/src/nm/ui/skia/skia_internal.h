@@ -104,7 +104,19 @@ struct SkiaImageSurface {
 
 extern std::vector<std::unique_ptr<SkiaImageSurface>> imageSurfaces;
 
-SkCanvas* skiaGetCanvas(int32 surfaceId);
+
+// Keep canvas access scoped to the operation, including GPU readbacks.
+class SkiaCanvasAccess {
+public:
+    explicit SkiaCanvasAccess(int32 surfaceId);
+    SkiaCanvasAccess(const SkiaCanvasAccess&) = delete;
+    SkiaCanvasAccess& operator=(const SkiaCanvasAccess&) = delete;
+    SkCanvas* get() const { return value; }
+
+private:
+    SkCanvas* value = nullptr;
+};
+
 SkBitmap* skiaGetBitmap(int32 surfaceId);
 
 extern std::vector<sk_sp<SkTypeface>> typefaces;

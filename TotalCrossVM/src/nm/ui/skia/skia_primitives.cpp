@@ -20,7 +20,8 @@ void skia_drawDottedLine(int32 skiaSurface, int32 x1, int32 y1, int32 x2, int32 
 void skia_drawLine(int32 skiaSurface, int32 x1, int32 y1, int32 x2, int32 y2, Pixel pixel)
 {
     SKIA_TRACE()
-    SkCanvas* targetCanvas = skiaGetCanvas(skiaSurface);
+    SkiaCanvasAccess access(skiaSurface);
+    SkCanvas* targetCanvas = access.get();
     if (!targetCanvas) return;
     // Integer axis lines include both endpoints. Leave dashed and diagonal
     // strokes to the existing antialiased path.
@@ -41,7 +42,8 @@ void skia_drawLine(int32 skiaSurface, int32 x1, int32 y1, int32 x2, int32 y2, Pi
 void skia_drawRect(int32 skiaSurface, int32 x, int32 y, int32 w, int32 h, Pixel pixel)
 {
     SKIA_TRACE()
-    SkCanvas* targetCanvas = skiaGetCanvas(skiaSurface);
+    SkiaCanvasAccess access(skiaSurface);
+    SkCanvas* targetCanvas = access.get();
     if (!targetCanvas) return;
     if (w <= 0 || h <= 0) return;
     SkPaint paint;
@@ -60,7 +62,8 @@ void skia_fillRect(int32 skiaSurface, int32 x, int32 y, int32 w, int32 h, Pixel 
 {
     SKIA_TRACE()
     // printf("Exe log: skia fill rect = %#010x\n",pixel);
-    SkCanvas* targetCanvas = skiaGetCanvas(skiaSurface);
+    SkiaCanvasAccess access(skiaSurface);
+    SkCanvas* targetCanvas = access.get();
     if (!targetCanvas) return;
     backPaint.setColor(skiaColorFromPixel(pixel));
     targetCanvas->drawRect(SkRect::MakeXYWH(x, y, w, h), backPaint);
@@ -69,7 +72,8 @@ void skia_fillRect(int32 skiaSurface, int32 x, int32 y, int32 w, int32 h, Pixel 
 void skia_drawText(int32 skiaSurface, const void *text, int32 chrCount, double x0, double y0, Pixel foreColor, int32 justifyWidth, double fontSize, int32 typefaceIndex, int32 bold)
 {
     SKIA_TRACE()
-    SkCanvas* targetCanvas = skiaGetCanvas(skiaSurface);
+    SkiaCanvasAccess access(skiaSurface);
+    SkCanvas* targetCanvas = access.get();
     if (!targetCanvas) return;
     const auto newTypeFace = skia_getTypeface(typefaceIndex);
 
@@ -97,7 +101,8 @@ static SkPaint gradientPaint()
 void skia_ellipseDrawAndFill(int32 skiaSurface, int32 xc, int32 yc, int32 rx, int32 ry, Pixel pc1, Pixel pc2, int32 fill, int32 gradient)
 {
     SKIA_TRACE()
-    SkCanvas* targetCanvas = skiaGetCanvas(skiaSurface);
+    SkiaCanvasAccess access(skiaSurface);
+    SkCanvas* targetCanvas = access.get();
     if (!targetCanvas) return;
     if (fill != 0) {
         if (gradient != 0) {
@@ -145,7 +150,8 @@ void _skia_getPathBounds(int32 *x, int32 *y, int32 n, int32* minY, int32* maxY)
 void skia_drawPolygon(int32 skiaSurface, int32 *xPoints, int32 *yPoints, int32 nPoints, int32 tx, int32 ty, Pixel pixel)
 {
     SKIA_TRACE()
-    SkCanvas* targetCanvas = skiaGetCanvas(skiaSurface);
+    SkiaCanvasAccess access(skiaSurface);
+    SkCanvas* targetCanvas = access.get();
     if (!targetCanvas) return;
     forePaint.setColor(skiaColorFromPixel(pixel));
     targetCanvas->translate(tx, ty);
@@ -156,7 +162,8 @@ void skia_drawPolygon(int32 skiaSurface, int32 *xPoints, int32 *yPoints, int32 n
 void skia_fillPolygon(int32 skiaSurface, int32 *xPoints, int32 *yPoints, int32 nPoints, int32 tx, int32 ty, Pixel c1, Pixel c2, int32 gradient, int32 isPie)
 {
     SKIA_TRACE()
-    SkCanvas* targetCanvas = skiaGetCanvas(skiaSurface);
+    SkiaCanvasAccess access(skiaSurface);
+    SkCanvas* targetCanvas = access.get();
     if (!targetCanvas) return;
     SkPath path = _skia_makePath(xPoints, yPoints, nPoints);
 
@@ -231,7 +238,8 @@ void skia_arcPiePointDrawAndFill(int32 skiaSurface, int32 xc, int32 yc, int32 rx
     if (gradient && sweepAngle == 0) return;
     const bool usePie = pie != 0;
     SKIA_TRACE()
-    SkCanvas* targetCanvas = skiaGetCanvas(skiaSurface);
+    SkiaCanvasAccess access(skiaSurface);
+    SkCanvas* targetCanvas = access.get();
     if (!targetCanvas) return;
     if (fill != 0) {
         if (gradient != 0) {
@@ -267,7 +275,8 @@ void skia_arcPiePointDrawAndFill(int32 skiaSurface, int32 xc, int32 yc, int32 rx
 void skia_drawRoundRect(int32 skiaSurface, int32 x, int32 y, int32 w, int32 h, int32 r, Pixel c)
 {
     SKIA_TRACE()
-    SkCanvas* targetCanvas = skiaGetCanvas(skiaSurface);
+    SkiaCanvasAccess access(skiaSurface);
+    SkCanvas* targetCanvas = access.get();
     if (!targetCanvas) return;
     forePaint.setColor(skiaColorFromPixel(c));
     targetCanvas->drawRRect(SkRRect::MakeRectXY(SkRect::MakeXYWH(x, y, w, h), r, r), forePaint);
@@ -276,7 +285,8 @@ void skia_drawRoundRect(int32 skiaSurface, int32 x, int32 y, int32 w, int32 h, i
 void skia_fillRoundRect(int32 skiaSurface, int32 x, int32 y, int32 w, int32 h, int32 r, Pixel c)
 {
     SKIA_TRACE()
-    SkCanvas* targetCanvas = skiaGetCanvas(skiaSurface);
+    SkiaCanvasAccess access(skiaSurface);
+    SkCanvas* targetCanvas = access.get();
     if (!targetCanvas) return;
     backPaint.setColor(skiaColorFromPixel(c));
     targetCanvas->drawRRect(SkRRect::MakeRectXY(SkRect::MakeXYWH(x, y, w, h), r, r), backPaint);
@@ -285,7 +295,8 @@ void skia_fillRoundRect(int32 skiaSurface, int32 x, int32 y, int32 w, int32 h, i
 void skia_drawRoundGradient(int32 skiaSurface, int32 startX, int32 startY, int32 endX, int32 endY, int32 topLeftRadius, int32 topRightRadius, int32 bottomLeftRadius, int32 bottomRightRadius, int32 startColor, int32 endColor, int32 vertical)
 {
     SKIA_TRACE()
-    SkCanvas* targetCanvas = skiaGetCanvas(skiaSurface);
+    SkiaCanvasAccess access(skiaSurface);
+    SkCanvas* targetCanvas = access.get();
     if (!targetCanvas) return;
     int32 w = endX - startX;
     int32 h = endY - startY;
