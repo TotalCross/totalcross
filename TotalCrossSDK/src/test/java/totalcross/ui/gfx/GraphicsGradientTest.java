@@ -25,8 +25,20 @@ class GraphicsGradientTest {
     check("rounded rectangle", 32, g -> g.drawRoundGradient(8, 8, 88, 88, 6, 6, 6, 6, 0x142D3B, 0x72829A, true));
   }
 
+  @Test
+  void gradientPiesRespectSweepAndVerticalRadius() throws Exception {
+    Image image = new Image(96, 96);
+    Graphics g = image.getGraphics();
+    g.alpha = 64 << 24;
+    g.fillEllipticalPieGradient(48, 48, 40, 32, 270, 90);
+    int[] pixels = image.getPixels();
+    assertEquals(64, pixels[48 * 96 + 64] >>> 24);
+    assertEquals(0, pixels[48 * 96 + 32] >>> 24);
+    assertEquals(0, pixels[12 * 96 + 56] >>> 24);
+  }
+
   private static void check(String name, int x, Consumer<Graphics> draw) throws Exception {
-    for (int alpha : new int[] {255, 128, 0}) {
+    for (int alpha : new int[] {255, 128, 64, 0}) {
       Image image = new Image(96, 96);
       Graphics g = image.getGraphics();
       g.alpha = alpha << 24;
