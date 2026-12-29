@@ -18,6 +18,8 @@ import tc.preview.PreviewFrameSink;
 import tc.simulator.awt.WindowConfiguration;
 import totalcross.MainClass;
 import totalcross.sys.Settings;
+import totalcross.sys.SpecialKeys;
+import totalcross.ui.event.KeyEvent;
 import totalcross.sys.GraphicsBackend;
 import totalcross.sys.runtime.ImageRuntimeConfigurationStartup;
 import totalcross.sys.runtime.RuntimeConfigurationStartup;
@@ -149,6 +151,8 @@ public class Launcher extends SimulatorCore implements PreviewSession {
       if (width < 0 || height < 0 || !Double.isFinite(density) || density <= 0) {
         throw new IllegalArgumentException("invalid preview surface configuration");
       }
+      boolean changed = Settings.screenWidth != width || Settings.screenHeight != height
+          || Settings.screenDensity != density;
       launcher.toWidth = width;
       launcher.toHeight = height;
       launcher.toDensityValue = density;
@@ -159,7 +163,13 @@ public class Launcher extends SimulatorCore implements PreviewSession {
       launcher.screenImg = null;
       launcher.previewSurface = null;
       if (launcher.hasWindowBackend()) launcher.setWindowSize(width, height, true);
-      totalcross.ui.Window.repaintActiveWindows();
+      if (changed && launcher.mainWindow != null) {
+        // Already on the event loop. A queued event would publish the first
+        // frame with the new surface size and the previous control bounds.
+        launcher.mainWindow._postEvent(KeyEvent.SPECIAL_KEY_PRESS, SpecialKeys.SCREEN_CHANGE, 0, 0, 0, 0);
+      } else {
+        totalcross.ui.Window.repaintActiveWindows();
+      }
       launcher.updateScreen();
     }, "preview resize");
   }
