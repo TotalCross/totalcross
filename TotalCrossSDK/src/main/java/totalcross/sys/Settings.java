@@ -31,12 +31,12 @@ public final class Settings {
    * @deprecated Use {@link #versionStr} instead
    */
   @Deprecated
-  public static int version = 730;
+  public static int version = 731;
 
   /**
    * TotalCross version following the SemVer specification in MAJOR.MINOR.PATCH format.
    */
-  public static String versionStr = "7.3.0";
+  public static String versionStr = "7.3.1";
 
   /**
    * Current build number for the TotalCross SDK.
