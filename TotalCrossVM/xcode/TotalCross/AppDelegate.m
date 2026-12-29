@@ -1,5 +1,6 @@
 // Copyright (C) 2000-2013 SuperWaba Ltda.
-// Copyright (C) 2014-2020 TotalCross Global Mobile Platform Ltda. 
+// Copyright (C) 2014-2021 TotalCross Global Mobile Platform Ltda.
+// Copyright (C) 2022-2026 Amalgam Solucoes em TI Ltda
 //
 // SPDX-License-Identifier: LGPL-2.1-only
 
@@ -7,7 +8,7 @@
 #include <dlfcn.h>
 #import "AppDelegate.h"
 
-#import "ViewController.h"
+#import "../tcvm/SceneEvents.h"
 #import "libtcvm.h"
 
 @import FirebaseCore;
@@ -32,6 +33,9 @@
 #endif
 
 @implementation AppDelegate
+{
+    BOOL started;
+}
 
 NSString *const kGCMMessageIDKey = @"gcm.message_id";
 
@@ -41,6 +45,10 @@ NSString *const kGCMMessageIDKey = @"gcm.message_id";
 
 -(void) initApp
 {
+   if (started)
+      return;
+   started = YES;
+
    // list all files in the pkg folder. if there are new files or files with a newer creation date, copy it to the appPath
    NSString *pkgDirectory = [[[NSBundle mainBundle] resourcePath] stringByAppendingPathComponent:@"pkg"];
    if ([[NSFileManager defaultManager] fileExistsAtPath:pkgDirectory]) // First check if the pkg directory exists
@@ -82,17 +90,10 @@ NSString *const kGCMMessageIDKey = @"gcm.message_id";
    }
 }
 
-- (void)applicationDidFinishLaunching:(NSNotification *)aNotification
-{
-    [[UIApplication sharedApplication] setStatusBarStyle:UIStatusBarStyleLightContent];
-    [self initApp];
-}
-
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)launchOptions
 {
     [[UIApplication sharedApplication] registerForRemoteNotifications];
     [[UIApplication sharedApplication] setStatusBarStyle:UIStatusBarStyleLightContent];
-    [self initApp];
     
     NSString *filePath = [[[NSBundle mainBundle] resourcePath] stringByAppendingPathComponent:@"GoogleService-Info.plist"];
     FIROptions *options = [[FIROptions alloc] initWithContentsOfFile:filePath];
@@ -142,38 +143,6 @@ NSString *const kGCMMessageIDKey = @"gcm.message_id";
         // [END register_for_notifications]
     }
     return YES;
-}
-
-void postOnMinimizeOrRestore(bool isMinimized);
-
-- (void)applicationWillResignActive:(UIApplication *)application
-{
-    // Sent when the application is about to move from active to inactive state. This can occur for certain types of temporary interruptions (such as an incoming phone call or SMS message) or when the user quits the application and it begins the transition to the background state.
-    // Use this method to pause ongoing tasks, disable timers, and throttle down OpenGL ES frame rates. Games should use this method to pause the game.
-}
-
-- (void)applicationDidEnterBackground:(UIApplication *)application
-{
-    // Use this method to release shared resources, save user data, invalidate timers, and store enough application state information to restore your application to its current state in case it is terminated later. 
-    // If your application supports background execution, this method is called instead of applicationWillTerminate: when the user quits.
-    postOnMinimizeOrRestore(true);
-}
-
-- (void)applicationWillEnterForeground:(UIApplication *)application
-{
-    // Called as part of the transition from the background to the inactive state; here you can undo many of the changes made on entering the background.
-    postOnMinimizeOrRestore(false);
-}
-
-- (void)applicationDidBecomeActive:(UIApplication *)application
-{
-    // Restart any tasks that were paused (or not yet started) while the application was inactive. If the application was previously in the background, optionally refresh the user interface.
-}
-
-
-- (void)applicationWillTerminate:(UIApplication *)application
-{
-    // Called when the application is about to terminate. Save data if appropriate. See also applicationDidEnterBackground:.
 }
 
 - (void) mainLoop: (id)param
@@ -243,7 +212,12 @@ fetchCompletionHandler:(void (^)(UIBackgroundFetchResult))completionHandler {
         }
     }
     // Print message ID.
-    [tcvm privateOnMessageReceived: userInfo[kGCMMessageIDKey] messageType:NULL keys:keyArray values:valueArray collapsedKey:NULL ttl:0];
+    TCQueueVMCallback(^{
+        [tcvm privateOnMessageReceived:userInfo[kGCMMessageIDKey] messageType:NULL
+                                keys:keyArray values:valueArray collapsedKey:NULL ttl:0];
+    });
+    [keyArray release];
+    [valueArray release];
     
     // Change this to your preferred presentation option
     completionHandler(UNNotificationPresentationOptionNone);
@@ -271,7 +245,7 @@ didReceiveNotificationResponse:(UNNotificationResponse *)response
     // Note that this callback will be fired everytime a new token is generated, including the first
     // time. So if you need to retrieve the token as soon as it is available this is where that
     // should be done.
-    [tcvm privateOnTokenRefresh];
+    TCQueueVMCallback(^{ [tcvm privateOnTokenRefresh]; });
     // TODO: If necessary send token to application server.
 }
 // [END refresh_token]

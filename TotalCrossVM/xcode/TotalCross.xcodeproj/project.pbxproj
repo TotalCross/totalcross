@@ -13,6 +13,7 @@
 		0F5AF5121507FA3600D6142B /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 0F5AF5101507FA3600D6142B /* InfoPlist.strings */; };
 		0F5AF5141507FA3600D6142B /* main.m in Sources */ = {isa = PBXBuildFile; fileRef = 0F5AF5131507FA3600D6142B /* main.m */; };
 		0F5AF5181507FA3600D6142B /* AppDelegate.m in Sources */ = {isa = PBXBuildFile; fileRef = 0F5AF5171507FA3600D6142B /* AppDelegate.m */; };
+		6100FE981507FA3600D6142B /* SceneDelegate.m in Sources */ = {isa = PBXBuildFile; fileRef = 6100FE991507FA3600D6142B /* SceneDelegate.m */; };
 		0F5AF51B1507FA3600D6142B /* ViewController.m in Sources */ = {isa = PBXBuildFile; fileRef = 0F5AF51A1507FA3600D6142B /* ViewController.m */; };
 		0F7318C01513DD1C001EE647 /* AudioToolbox.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 0F7318BF1513DD1C001EE647 /* AudioToolbox.framework */; };
 		0F7318C31513DE2F001EE647 /* CFNetwork.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 0F7318C21513DE2F001EE647 /* CFNetwork.framework */; };
@@ -64,6 +65,7 @@
 		0F5AF5151507FA3600D6142B /* TotalCross-Prefix.pch */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "TotalCross-Prefix.pch"; sourceTree = "<group>"; };
 		0F5AF5161507FA3600D6142B /* AppDelegate.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = AppDelegate.h; sourceTree = "<group>"; };
 		0F5AF5171507FA3600D6142B /* AppDelegate.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = AppDelegate.m; sourceTree = "<group>"; };
+		6100FE991507FA3600D6142B /* SceneDelegate.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = SceneDelegate.m; sourceTree = "<group>"; };
 		0F5AF5191507FA3600D6142B /* ViewController.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ViewController.h; sourceTree = "<group>"; };
 		0F5AF51A1507FA3600D6142B /* ViewController.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = ViewController.m; sourceTree = "<group>"; };
 		0F5AF5281507FA3600D6142B /* SenTestingKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SenTestingKit.framework; path = Library/Frameworks/SenTestingKit.framework; sourceTree = DEVELOPER_DIR; };
@@ -193,6 +195,7 @@
 				3A0CE75515A493CC00E24110 /* UIDevice+IdentifierAddition.m */,
 				0F5AF5161507FA3600D6142B /* AppDelegate.h */,
 				0F5AF5171507FA3600D6142B /* AppDelegate.m */,
+				6100FE991507FA3600D6142B /* SceneDelegate.m */,
 				0F5AF5191507FA3600D6142B /* ViewController.h */,
 				0F5AF51A1507FA3600D6142B /* ViewController.m */,
 				0F5AF50E1507FA3600D6142B /* Supporting Files */,
@@ -322,6 +325,7 @@
 			files = (
 				0F5AF5141507FA3600D6142B /* main.m in Sources */,
 				0F5AF5181507FA3600D6142B /* AppDelegate.m in Sources */,
+				6100FE981507FA3600D6142B /* SceneDelegate.m in Sources */,
 				0F5AF51B1507FA3600D6142B /* ViewController.m in Sources */,
 				3A0CE75615A493CC00E24110 /* NSString+MD5Addition.m in Sources */,
 				3A0CE75715A493CC00E24110 /* UIDevice+IdentifierAddition.m in Sources */,

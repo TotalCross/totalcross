@@ -21,7 +21,6 @@ bool allowMainThread();
 int keyboardH;
 UIWindow* window;
 void Sleep(int ms);
-void iphone_privateSetSurfaceWillChange(int32 willChange);
 static bool callingCamera;
 UIWindow* barwindow;
 static bool callingBarcode;
@@ -45,14 +44,18 @@ static bool wasNumeric;
 
 int32 initGLES(ScreenSurface screen)
 {
-   deviceCtx = screen->extension = (TScreenSurfaceEx*)malloc(sizeof(TScreenSurfaceEx));
-   memset(screen->extension, 0, sizeof(TScreenSurfaceEx));
-   isIpad = UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad;
-   // initialize the screen bitmap with the full width and height
-   CGRect rect = [[UIScreen mainScreen] bounds];
-   window = [[UIWindow alloc] initWithFrame: rect];
+   if (![NSThread isMainThread] || !window.windowScene)
+      return false;
+
+   deviceCtx = screen->extension = calloc(1, sizeof(TScreenSurfaceEx));
+   if (!deviceCtx)
+      return false;
+   isIpad = window.traitCollection.userInterfaceIdiom == UIUserInterfaceIdiomPad;
    window.backgroundColor = [UIColor blackColor];
-   window.rootViewController = [(DEVICE_CTX->_mainview = [MainViewController alloc]) init];
+   MainViewController *controller = [[MainViewController alloc] init];
+   DEVICE_CTX->_mainview = controller;
+   window.rootViewController = controller;
+   [controller release];
    window.autoresizesSubviews = YES; // IOS 8 - make didLayoutSubviews be called
    [window makeKeyAndVisible];
    [DEVICE_CTX->_mainview.view layoutIfNeeded];
@@ -87,7 +90,7 @@ int32 iosLowMemory;
 
 - (void)sendSafeAreaInsetsIfChanged
 {
-   if (self.view == nil || self.view.bounds.size.width <= 0 || self.view.bounds.size.height <= 0)
+   if (!self.view.window.windowScene || self.view.bounds.size.width <= 0 || self.view.bounds.size.height <= 0)
       return;
 
    UIEdgeInsets insets = self.view.safeAreaInsets;
@@ -95,9 +98,12 @@ int32 iosLowMemory;
    if (!changed)
       return;
 
-   lastSafeAreaInsetsSentToVM = insets;
+   @synchronized (self)
+   {
+      lastSafeAreaInsetsSentToVM = insets;
+   }
    hasLastSafeAreaInsetsSentToVM = YES;
-   CGFloat scale = self.view.contentScaleFactor > 0 ? self.view.contentScaleFactor : [UIScreen mainScreen].scale;
+   CGFloat scale = child_view.contentScaleFactor > 0 ? child_view.contentScaleFactor : child_view.traitCollection.displayScale;
    [self addEvent: [[NSDictionary alloc] initWithObjectsAndKeys:
       @"safeAreaChanged", @"type",
       [NSNumber numberWithInt: (int)(insets.top * scale + 0.5)], @"top",
@@ -110,26 +116,32 @@ int32 iosLowMemory;
 - (void)viewDidLayoutSubviews
 {
    [super viewDidLayoutSubviews];
-   //NSLog(@"*** view will layout subviews");
+   if (!self.view.window.windowScene)
+      return;
+
+   CGFloat scale = child_view.traitCollection.displayScale;
+   if (scale > 0 && child_view.contentScaleFactor != scale)
+      child_view.contentScaleFactor = scale;
    int orientation = [child_view getOrientation];
    CGSize res = [child_view getResolution];
    int width = (int)res.width;
    int height = (int)res.height;
-   bool sizeChanged = width > 0 && height > 0 && (width != lastScreenWidthSentToVM || height != lastScreenHeightSentToVM);
+   bool sizeChanged = width > 0 && height > 0 &&
+      (width != lastScreenWidthSentToVM || height != lastScreenHeightSentToVM ||
+       lastScaleSentToVM != child_view.contentScaleFactor || refreshDrawable);
    bool orientationChanged = orientation != lastOrientationSentToVM;
    if (sizeChanged)
    {
-      iphone_privateSetSurfaceWillChange(true);
-      res = [child_view resizeGLDrawable];
-      width = (int)res.width;
-      height = (int)res.height;
-      //[self destroySIP];
+      refreshDrawable = NO;
+      if (lastScaleSentToVM != child_view.contentScaleFactor)
+         hasLastSafeAreaInsetsSentToVM = NO;
+      lastScaleSentToVM = child_view.contentScaleFactor;
       lastOrientationSentToVM = orientation;
       lastScreenWidthSentToVM = width;
       lastScreenHeightSentToVM = height;
-      [ self addEvent: [[NSDictionary alloc] initWithObjectsAndKeys: @"screenChange", @"type",
-                        [NSNumber numberWithInt: width], @"width",
-                        [NSNumber numberWithInt: height], @"height", nil] ];
+      [self addEvent:[[NSDictionary alloc] initWithObjectsAndKeys:
+         @"screenChange", @"type", child_view.layer, @"drawable",
+         @(lastScaleSentToVM), @"scale", nil]];
    }
    else
    if (orientationChanged)
@@ -140,6 +152,20 @@ int32 iosLowMemory;
       [self updateKeyboardOverlapWithScreenFrame:lastKeyboardFrameInScreen];
 }
 
+- (UIEdgeInsets)currentSafeAreaInsets
+{
+   @synchronized (self)
+   {
+      return lastSafeAreaInsetsSentToVM;
+   }
+}
+
+- (void)refreshSceneDrawable
+{
+   refreshDrawable = YES;
+   [self.view setNeedsLayout];
+}
+
 - (void)viewSafeAreaInsetsDidChange
 {
    [super viewSafeAreaInsetsDidChange];
@@ -148,7 +174,7 @@ int32 iosLowMemory;
 
 - (void)loadView
 {
-   root_view = [[UIView alloc] initWithFrame:[[UIScreen mainScreen] bounds]];
+   root_view = [[UIView alloc] initWithFrame:window.bounds];
    root_view.backgroundColor = [UIColor blackColor];
    root_view.autoresizesSubviews = YES;
 
@@ -235,43 +261,52 @@ int isShown;
 
 - (bool)isEventAvailable;
 {
-   int num = (int)[_events count];
    Sleep(5); // prevent 100% cpu as shown in XCode. 5ms=0%cpu, 2ms=3%cpu
-   return num > 0;
+   return [self hasEvents];
 }
 
 - (NSArray*)getEvents
 {
-   NSArray* events = _events;
-   _events = nil;
-   return events;
+   @synchronized (self)
+   {
+      NSArray* events = _events;
+      _events = nil;
+      return events;
+   }
 }
 
 - (bool)hasEvents
 {
-   return _events != nil && _events.count > 0;
+   @synchronized (self)
+   {
+      return _events.count > 0;
+   }
 }
 - (void)addEvent:(NSDictionary*)event
 {
-   if(_events == nil)
-      _events = [[NSMutableArray alloc] init];
-   [_events addObject: event];
+   @synchronized (self)
+   {
+      if (_events == nil)
+         _events = [[NSMutableArray alloc] init];
+      [_events addObject:event];
+   }
+   [event release];
 }
 
 - (void)updateKeyboardOverlapWithScreenFrame:(CGRect)keyboardFrameInScreen
 {
-   if (child_view.window == nil)
+   if (!child_view.window.windowScene)
       return;
 
    CGRect keyboardFrame = [child_view convertRect:keyboardFrameInScreen
-                              fromCoordinateSpace:child_view.window.screen.coordinateSpace];
+                              fromCoordinateSpace:child_view.window.windowScene.screen.coordinateSpace];
    CGRect overlap = CGRectIntersection(child_view.bounds, keyboardFrame);
    if (CGRectIsNull(overlap) || CGRectIsEmpty(overlap))
       keyboardH = 0;
    else
    {
       CGFloat scale = child_view.contentScaleFactor > 0
-         ? child_view.contentScaleFactor : [UIScreen mainScreen].scale;
+         ? child_view.contentScaleFactor : child_view.traitCollection.displayScale;
       keyboardH = (int)lround(CGRectGetHeight(overlap) * scale);
    }
 }

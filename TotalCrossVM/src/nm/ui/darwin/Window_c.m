@@ -1,5 +1,6 @@
 // Copyright (C) 2000-2013 SuperWaba Ltda.
-// Copyright (C) 2014-2020 TotalCross Global Mobile Platform Ltda. 
+// Copyright (C) 2014-2021 TotalCross Global Mobile Platform Ltda.
+// Copyright (C) 2022-2026 Amalgam Solucoes em TI Ltda
 //
 // SPDX-License-Identifier: LGPL-2.1-only
 
@@ -60,7 +61,8 @@ void setEditText(Context currentContext, TCObject control, NSString *str)
 }
 
 void windowGetSafeAreaInsets(int32* top, int32* left, int32* bottom, int32* right) {
-    UIEdgeInsets insets = DEVICE_CTX->_mainview.view.safeAreaInsets;
+    // Java can request the initial insets from the VM thread.
+    UIEdgeInsets insets = [DEVICE_CTX->_mainview currentSafeAreaInsets];
     *left = (int32) lround(insets.left * screenContentScale);
     *top = (int32) lround(insets.top * screenContentScale);
     *right = (int32) lround(insets.right * screenContentScale);
