@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import org.junit.jupiter.api.Test;
 
+import totalcross.sys.Settings;
 import totalcross.ui.image.Image;
 
 class GraphicsShadingTest {
@@ -53,6 +54,50 @@ class GraphicsShadingTest {
             boolean inside = x >= 4 && x < 4 + width && y >= 6 && y < 27;
             assertEquals(inside ? 128 : 0, pixels[y * 32 + x] >>> 24);
           }
+        }
+      }
+    }
+  }
+
+  @Test
+  void clippingPreservesTheColorAndAlphaOfEachVisibleBand() throws Exception {
+    int previous = Settings.screenBPP;
+    try {
+      Settings.screenBPP = 32;
+      checkClippedBands(true);
+      Settings.screenBPP = 16;
+      // Error diffusion depends on neighboring pixels inside the clip.
+      checkClippedBands(false);
+    } finally {
+      Settings.screenBPP = previous;
+    }
+  }
+
+  private static void checkClippedBands(boolean exactRgb) throws Exception {
+    for (int mode = 0; mode < 3; mode++) {
+      Image full = new Image(40, 40);
+      Image clipped = new Image(40, 40);
+      for (Image image : new Image[] {full, clipped}) {
+        Graphics g = image.getGraphics();
+        g.alpha = 64 << 24;
+        g.translate(3, 4);
+        if (image == clipped) {
+          g.setClip(4, 5, 13, 15);
+        }
+        if (mode == 2) {
+          g.drawCylindricShade(0x112233, 0xAACCEE, 1, 2, 19, 21);
+        } else {
+          g.fillShadedRect(1, 2, 19, 21, true, mode == 1, 0x112233, 0xAACCEE, 100);
+        }
+      }
+      int[] original = full.getPixels(), actual = clipped.getPixels();
+      for (int i = 0; i < actual.length; i++) {
+        int x = i % 40, y = i / 40;
+        boolean visible = x >= 7 && x < 20 && y >= 9 && y < 24;
+        if (visible && !exactRgb && mode == 2) {
+          assertEquals(64, actual[i] >>> 24);
+        } else {
+          assertEquals(visible ? original[i] : 0, actual[i]);
         }
       }
     }
