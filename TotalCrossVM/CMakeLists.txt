@@ -18,7 +18,7 @@ endif()
 include(FetchContent)
 
 # set the project name
-project(tcvm VERSION 7.3.0)
+project(tcvm VERSION 7.3.1)
 
 find_program(TC_BUILD_IDENTITY_PYTHON NAMES python3 python)
 if(NOT TC_BUILD_IDENTITY_PYTHON)
