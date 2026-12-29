@@ -1086,6 +1086,18 @@ jobs:
           -exportOptionsPlist ExportOptions.plist \
           2>&1 | tee build/logs/xcodebuild-export-raw.log | xcbeautify
 
+    - name: Verify iOS scene registration and device metadata
+      env:
+        SIGN_IOS: ${{ inputs.signed-ios }}
+      run: |
+        app=TotalCrossVM/xcode/build/TotalCross.xcarchive/Products/Applications/TotalCross.app
+        if [ "$SIGN_IOS" = "true" ]; then
+          python3 scripts/validate-ios-scenes.py --minimum-sdk 27 \
+            TotalCrossVM/xcode/build/TotalCross.ipa/TotalCross.ipa --reference "$app"
+        else
+          python3 scripts/validate-ios-scenes.py --minimum-sdk 27 "$app"
+        fi
+
     - name: Upload iOS xcodebuild diagnostics
       if: always()
       uses: actions/upload-artifact@v7
