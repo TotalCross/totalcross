@@ -1,6 +1,7 @@
-// Copyright (C) 1998, 1999 Wabasoft <www.wabasoft.com>   
+// Copyright (C) 1998, 1999 Wabasoft <www.wabasoft.com>
 // Copyright (C) 2000-2013 SuperWaba Ltda.
-// Copyright (C) 2014-2020 TotalCross Global Mobile Platform Ltda.
+// Copyright (C) 2014-2021 TotalCross Global Mobile Platform Ltda.
+// Copyright (C) 2022-2026 Amalgam Solucoes em TI Ltda
 //
 // SPDX-License-Identifier: LGPL-2.1-only
 
@@ -31,11 +32,11 @@ import totalcross.util.Vector;
  * user directory:
  * <ul>
  * <li>PalmOS, WinCE and iPhone - "/" (root)
- * <li>BlackBerry - "/store/home/user/"
+ * <li>BlackBerry uses <code>/store/home/user</code>.
  * <li>Java - "/" (current directory)
  * <li>Win32 - "/" (root of the current drive)
- * <li>iOS - "/private/var/" in a installation using .deb (on a jailbroken device) or in the documents folder of the application in a installation 
- * using .ipa
+ * <li>iOS uses the application's Documents directory for an IPA installation
+ * and <code>/private/var</code> for a legacy .deb installation on a jailbroken device.
  * <li>Android - "/data/data/totalcross.app.&lt;mainclass name&gt;" or "/data/data/totalcross.app.&lt;application id&gt; if using single package 
  * </ul>
  * The alias is ALWAYS relative to the built in storage, regardless of the value passed to the argument slot.<br>
