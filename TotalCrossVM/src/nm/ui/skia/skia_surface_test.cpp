@@ -669,10 +669,11 @@ static bool testRasterDefaults(const char* phase) {
     const Pixel center = skia_getPixel(id, 16, 16);
     const Pixel edge = skia_getPixel(id, 4, 16);
     std::printf("%s raster center %08X edge %08X\n", phase, center, edge);
-    // An antialiased hairline at an integer coordinate straddles two pixels.
+    // Require red coverage, whether the stroke is pixel-aligned or an
+    // antialiased hairline straddling two pixels.
     bool ok = expectEqual(center, blue, "outline interior")
         && expectEqual(skia_getPixel(id, 1, 1), blue, "outline exterior")
-        && (edge & 0x00FF0000) && (edge & 0xFF) && !(edge & 0xFF00);
+        && (edge == red || edge == 0xFF80007F || edge == 0xFF7F0080);
 
     skia_fillRect(id, 8, 8, 16, 16, green);
     skia_drawRoundRect(id, 6, 6, 20, 20, 3, red);
