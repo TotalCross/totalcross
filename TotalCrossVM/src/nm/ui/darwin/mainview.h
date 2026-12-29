@@ -28,6 +28,8 @@
    int lastOrientationSentToVM;
    int lastScreenWidthSentToVM;
    int lastScreenHeightSentToVM;
+   CGFloat lastScaleSentToVM;
+   BOOL refreshDrawable;
    UIEdgeInsets lastSafeAreaInsetsSentToVM;
    BOOL hasLastSafeAreaInsetsSentToVM;
    CGRect lastKeyboardFrameInScreen;
@@ -62,7 +64,10 @@
    double locationLat, locationLon;
    WKWebView * webView;
 }
+- (UIEdgeInsets)currentSafeAreaInsets;
+- (void)refreshSceneDrawable;
 - (bool)hasEvents;
+// Consumes the caller's +1 reference. getEvents transfers the batch to the VM.
 - (void)addEvent:(NSDictionary*)event;
 - (bool)isEventAvailable;
 - (NSArray*)getEvents;
