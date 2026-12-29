@@ -146,7 +146,17 @@ void postOnMinimizeOrRestore(int32 minimized)
 {
    isMinimized = minimized != 0;
    if (mainClass != null)
-      executeMethod(lifeContext, (isMinimized ? onMinimize : onRestore), mainClass); // events are always posted to the main execution line
+   {
+      Context callbackContext = lifeContext;
+#if TC_OS_IOS
+      // Scene callbacks already run on the program thread. A blocking
+      // Window.popup in onRestore must pump input and the pending drawable
+      // on that thread's Java stack. Keep the separate minimize context.
+      if (!isMinimized)
+         callbackContext = mainContext;
+#endif
+      executeMethod(callbackContext, isMinimized ? onMinimize : onRestore, mainClass);
+   }
 }
 
 int32 initEvent()
