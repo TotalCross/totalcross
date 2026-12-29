@@ -20,13 +20,24 @@ extern int32 keepRunning;
 extern double screenContentScale;
 static bool mainThreadSuspended;
 static NSMutableArray *pendingCallbacks;
+static BOOL uiStarted;
+static BOOL deliveringCallbacks;
+
+void iphone_privateUIStarted(void)
+{
+   @synchronized ([MainViewController class])
+   {
+      uiStarted = YES;
+   }
+}
+
 static BOOL sceneInBackground; // VM event thread only
 static BOOL retryingDrawable;
 
 void iphone_privateSetSurfaceWillChange(int32 willChange);
 
 // UIKit may deliver notifications before a scene exists. Only the VM event
-// thread can safely call Java, after mainEventLoop resolves the methods.
+// thread can safely call Java, after the first timer returns.
 void TCQueueVMCallback(dispatch_block_t callback)
 {
    @synchronized ([MainViewController class])
@@ -64,7 +75,7 @@ int32 iphone_privateIsEventAvailable()
       return 1;
    @synchronized ([MainViewController class])
    {
-      return _postEvent && pendingCallbacks.count > 0;
+      return uiStarted && !deliveringCallbacks && pendingCallbacks.count > 0;
    }
 }
 
@@ -91,18 +102,26 @@ static void postIosPenEvent(Context currentContext, TotalCrossUiEvent type, NSDi
 
 void iphone_privatePumpEvent(Context currentContext)
 {
-   if (_postEvent)
+   NSArray *callbacks = nil;
+   @synchronized ([MainViewController class])
    {
-      NSArray *callbacks;
-      @synchronized ([MainViewController class])
+      if (uiStarted && !deliveringCallbacks && pendingCallbacks.count)
       {
+         deliveringCallbacks = YES;
          callbacks = pendingCallbacks;
          pendingCallbacks = nil;
       }
+   }
+   if (callbacks)
+   {
       for (dispatch_block_t callback in callbacks)
          if (keepRunning)
             callback();
       [callbacks release];
+      @synchronized ([MainViewController class])
+      {
+         deliveringCallbacks = NO;
+      }
    }
 
    NSArray* events = [DEVICE_CTX->_mainview getEvents];

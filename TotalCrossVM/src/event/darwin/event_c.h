@@ -23,6 +23,7 @@ void iphone_privatePumpEvent              ();
 int32 iphone_privateInitEvent();
 void iphone_privateDestroyEvent();
 
+void iphone_privateUIStarted(void);
 void notifyStopVM();
 
 #ifdef __cplusplus

@@ -44,8 +44,19 @@ static void checkTimer(Context currentContext)
 
       if (now >= nextTimerTick && _onTimerTick && _onTimerTick->code)
       {
+#if TC_OS_IOS
+         // MainWindow.appStarting schedules initUI on the first tick. Nested
+         // pumps (e.g. a modal in initUI) must not release callbacks early.
+         static bool firstTick = true;
+         bool initializing = firstTick;
+         firstTick = false;
+#endif
          nextTimerTick = 0;
          executeMethod(currentContext, _onTimerTick, mainClass, true);
+#if TC_OS_IOS
+         if (initializing && currentContext->thrownException == null)
+            iphone_privateUIStarted();
+#endif
       }
    }
 }
