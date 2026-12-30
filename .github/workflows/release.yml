@@ -167,75 +167,23 @@ jobs:
 
       - name: Find an immutable prepared artifact from an earlier master release run
         id: find_prepared
-        if: ${{ github.ref_type == 'branch' && github.ref_name == 'master' && !inputs.dry_run && (inputs.publish_s3 || inputs.publish_github_release || inputs.publish_maven_central || inputs.publish_legacy_maven) }}
+        if: ${{ github.ref_type == 'branch' && github.ref_name == 'master' }}
         shell: bash
         env:
           ARTIFACT_NAME: ${{ steps.resolve.outputs.artifact_name }}
+          SOURCE_TREE: ${{ steps.resolve.outputs.source_tree }}
           GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          runs_file="$RUNNER_TEMP/release-runs.json"
-          gh api --paginate --slurp \
-            "repos/${GITHUB_REPOSITORY}/actions/workflows/release.yml/runs?branch=master&event=workflow_dispatch&per_page=100" \
-            > "$runs_file"
-          run_ids="$(jq -r --arg current "$GITHUB_RUN_ID" \
-            '[.[] | .workflow_runs[]] | map(select(.id != ($current | tonumber) and .status == "completed")) | sort_by(.created_at) | .[].id' \
-            "$runs_file")"
-
-          selected_run=""
-          canonical_missing=false
-          while IFS= read -r run_id; do
-            [ -n "$run_id" ] || continue
-            jobs_file="$RUNNER_TEMP/release-jobs-${run_id}.json"
-            gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}/jobs?per_page=100" > "$jobs_file"
-            prepare_conclusion="$(jq -r '[.jobs[] | select(.name == "Prepare immutable release assets")][0].conclusion // empty' "$jobs_file")"
-            if [ "$prepare_conclusion" != "success" ]; then
-              continue
-            fi
-
-            artifacts_file="$RUNNER_TEMP/release-artifacts-${run_id}.json"
-            gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}/artifacts?per_page=100" > "$artifacts_file"
-            artifact="$(jq -c --arg name "$ARTIFACT_NAME" \
-              '[.artifacts[] | select(.name == $name)] | sort_by(.created_at) | first // empty' \
-              "$artifacts_file")"
-            if [ -z "$artifact" ] || [ "$(jq -r '.expired' <<<"$artifact")" != "false" ]; then
-              canonical_missing=true
-              break
-            else
-              selected_run="$run_id"
-              break
-            fi
-          done <<< "$run_ids"
-
-          echo "run_id=${selected_run}" >> "$GITHUB_OUTPUT"
-          echo "canonical_missing=${canonical_missing}" >> "$GITHUB_OUTPUT"
-          if [ -n "$run_ids" ]; then
-            echo "prior_run_seen=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "prior_run_seen=false" >> "$GITHUB_OUTPUT"
-          fi
-          if [ -n "$selected_run" ]; then
-            echo "Found immutable prepared assets in prior master release run ${selected_run}."
-          else
-            echo "No prior prepared artifact found; preparing from the exact package commit."
-          fi
-
-      - name: Refuse to regenerate an expired canonical release bundle
-        if: ${{ steps.find_prepared.outputs.canonical_missing == 'true' }}
-        shell: bash
-        run: |
-          echo "An earlier successful preparation exists but its immutable artifact is unavailable; restore that exact artifact before any further release dispatch." >&2
-          exit 1
+        run: python3 scripts/release_preparations.py
 
       - name: Reuse the prepared artifact from its exact prior run
         id: download_prepared
         if: ${{ steps.find_prepared.outputs.run_id != '' }}
-        uses: actions/download-artifact@v4
-        with:
-          name: ${{ steps.resolve.outputs.artifact_name }}
-          path: release-assets/publish
-          run-id: ${{ steps.find_prepared.outputs.run_id }}
-          github-token: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          test ! -e release-assets/publish
+          mv "$RUNNER_TEMP/verified-preparation" release-assets/publish
 
       - name: Validate reused immutable prepared assets
         if: ${{ steps.download_prepared.outcome == 'success' }}
