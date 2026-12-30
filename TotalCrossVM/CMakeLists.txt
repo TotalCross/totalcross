@@ -88,6 +88,13 @@ option(TC_BUILD_IR_BENCHMARKS "Build optional TCIR performance benchmarks" OFF)
 option(TC_ENABLE_C_AOT "Build the experimental portable-C TCIR backend" OFF)
 option(TC_ENABLE_SLJIT_JIT "Build the experimental SLJIT TCIR backend" OFF)
 option(TC_ENABLE_COMPILED_DISPATCH "Integrate experimental TCIR dispatch into executeMethod" OFF)
+option(TC_WINDOWS_NATIVE_CONDITION_VARIABLE
+  "Use native Windows condition variables"
+  ${TC_TARGET_WINDOWS}
+)
+if(TC_TARGET_WINCE)
+  set(TC_WINDOWS_NATIVE_CONDITION_VARIABLE OFF CACHE BOOL "Use native Windows condition variables" FORCE)
+endif()
 option(TC_ENABLE_SEMAPHORE_TEST_DIAGNOSTICS
   "Enable test-only Semaphore native diagnostics"
   OFF
@@ -295,6 +302,10 @@ target_compile_definitions(
     TC_PLATFORM_CONFIGURED=1
     TC_RUNTIME_ABI="${TC_RUNTIME_ABI}"
 )
+
+if(TC_TARGET_WINDOWS AND NOT TC_TARGET_WINCE AND TC_WINDOWS_NATIVE_CONDITION_VARIABLE)
+  target_compile_definitions(tcvm PRIVATE TC_WINDOWS_NATIVE_CONDITION_VARIABLE=1)
+endif()
 
 if(TC_ENABLE_SEMAPHORE_TEST_DIAGNOSTICS)
   target_compile_definitions(tcvm PRIVATE TC_ENABLE_SEMAPHORE_TEST_DIAGNOSTICS=1)

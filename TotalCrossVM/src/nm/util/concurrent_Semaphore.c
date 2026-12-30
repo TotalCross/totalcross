@@ -2,9 +2,17 @@
 //
 // SPDX-License-Identifier: LGPL-2.1-only
 
+/* Request the Vista condition variable declarations before including the Windows SDK. */
+#if defined(_WIN32) && defined(TC_WINDOWS_NATIVE_CONDITION_VARIABLE) && !defined(WINCE) && !defined(_WIN32_WCE)
+#if !defined(_WIN32_WINNT) || _WIN32_WINNT < 0x0600
+#undef _WIN32_WINNT
+#define _WIN32_WINNT 0x0600
+#endif
+#endif
+
 #include "tcvm.h"
 
-#if defined(TC_ENABLE_SEMAPHORE_TEST_DIAGNOSTICS) && defined(WIN32)
+#if defined(TC_ENABLE_SEMAPHORE_TEST_DIAGNOSTICS) && defined(TC_THREAD_CONDITION_USES_EVENT)
 typedef struct SemaphoreDiagnosticWaiter
 {
    HANDLE entryEvent;
@@ -20,7 +28,7 @@ typedef struct
    THREAD_CONDITION_TYPE condition;
 #if defined(TC_ENABLE_SEMAPHORE_TEST_DIAGNOSTICS)
    THREAD_CONDITION_TYPE diagnosticCondition;
-#if defined(WIN32)
+#if defined(TC_THREAD_CONDITION_USES_EVENT)
    SemaphoreDiagnosticWaiter *diagnosticWaiters;
 #else
    int32 diagnosticWaiters;
@@ -81,9 +89,18 @@ static bool initializeSemaphoreMutex(MUTEX_TYPE *mutex)
 #endif
 }
 
-static void signalNextSemaphoreWaiter(SemaphoreState *state)
+static bool initializeSemaphoreCondition(THREAD_CONDITION_TYPE *condition)
 {
 #if defined(WIN32)
+   return INIT_THREAD_CONDITION(condition) != 0;
+#else
+   return INIT_THREAD_CONDITION(condition) == 0;
+#endif
+}
+
+static void signalNextSemaphoreWaiter(SemaphoreState *state)
+{
+#if defined(TC_THREAD_CONDITION_USES_EVENT)
    /* Auto-reset event signals coalesce, so pass the wakeup to another waiter. */
    if (state->permits > 0 && state->waiters > 0)
       SIGNAL_THREAD_CONDITION(&state->condition);
@@ -113,11 +130,7 @@ TC_API void jucS_create_i(NMParams p) // java/util/concurrent/Semaphore native p
       return;
    }
 
-#if defined(WIN32)
-   if (!INIT_THREAD_CONDITION(&state->condition))
-#else
-   if (INIT_THREAD_CONDITION(&state->condition) != 0)
-#endif
+   if (!initializeSemaphoreCondition(&state->condition))
    {
       DESTROY_MUTEX_VAR(state->mutex);
       FIELD_OBJ(semaphore, OBJ_CLASS(semaphore), 0) = null;
@@ -162,7 +175,7 @@ static void acquireSemaphore(NMParams p)
    RESERVE_MUTEX_VAR(state->mutex);
    while (state->permits <= 0)
    {
-#if defined(TC_ENABLE_SEMAPHORE_TEST_DIAGNOSTICS) && defined(WIN32)
+#if defined(TC_ENABLE_SEMAPHORE_TEST_DIAGNOSTICS) && defined(TC_THREAD_CONDITION_USES_EVENT)
       SemaphoreDiagnosticWaiter diagnosticWaiter;
       SemaphoreDiagnosticWaiter **waiterCursor;
 
@@ -225,7 +238,6 @@ TC_API void jucS_acquireUninterruptibly(NMParams p) // java/util/concurrent/Sema
 TC_API void tucSTD_awaitWaiters_si(NMParams p) // totalcross/util/concurrent/SemaphoreTestDiagnostics native public static int awaitWaiters(java.util.concurrent.Semaphore semaphore, int minimumWaiters);
 {
    SemaphoreState *state;
-   bool initialized;
    int32 minimumWaiters = p->i32[0];
 
    p->retI = 0;
@@ -240,11 +252,9 @@ TC_API void tucSTD_awaitWaiters_si(NMParams p) // totalcross/util/concurrent/Sem
       return;
 
    RESERVE_MUTEX_VAR(state->mutex);
-#if defined(WIN32)
    if (!state->diagnosticConditionInitialized)
    {
-      initialized = INIT_THREAD_CONDITION(&state->diagnosticCondition) != 0;
-      if (!initialized)
+      if (!initializeSemaphoreCondition(&state->diagnosticCondition))
       {
          RELEASE_MUTEX_VAR(state->mutex);
          throwException(p->currentContext, RuntimeException, "Could not initialize Semaphore diagnostic condition");
@@ -253,6 +263,7 @@ TC_API void tucSTD_awaitWaiters_si(NMParams p) // totalcross/util/concurrent/Sem
       state->diagnosticConditionInitialized = true;
    }
 
+#if defined(TC_THREAD_CONDITION_USES_EVENT)
    for (;;)
    {
       SemaphoreDiagnosticWaiter *waiter;
@@ -290,18 +301,7 @@ TC_API void tucSTD_awaitWaiters_si(NMParams p) // totalcross/util/concurrent/Sem
 #else
    if (state->waiters < minimumWaiters)
    {
-      if (!state->diagnosticConditionInitialized)
-      {
-         initialized = INIT_THREAD_CONDITION(&state->diagnosticCondition) == 0;
-         if (!initialized)
-         {
-            RELEASE_MUTEX_VAR(state->mutex);
-            throwException(p->currentContext, RuntimeException, "Could not initialize Semaphore diagnostic condition");
-            return;
-         }
-         state->diagnosticConditionInitialized = true;
-      }
-
+      /* The observer holds the mutex released atomically by the condition wait. */
       state->diagnosticWaiters++;
       while (state->waiters < minimumWaiters)
          WAIT_THREAD_CONDITION(&state->diagnosticCondition, &state->mutex);

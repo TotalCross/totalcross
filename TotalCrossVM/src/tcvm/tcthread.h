@@ -91,6 +91,14 @@ Pthreads on Posix (iPhone, Linux, ...)
 
 /* Condition waits block in the OS; callers must loop on their own predicate. */
 #if defined(WIN32)
+#if defined(TC_WINDOWS_NATIVE_CONDITION_VARIABLE) && !defined(WINCE) && !defined(_WIN32_WCE)
+ #define THREAD_CONDITION_TYPE CONDITION_VARIABLE
+ #define INIT_THREAD_CONDITION(condition) (InitializeConditionVariable(condition), true)
+ #define WAIT_THREAD_CONDITION(condition, mutex) SleepConditionVariableCS((condition), (mutex), INFINITE)
+ #define SIGNAL_THREAD_CONDITION(condition) WakeConditionVariable(condition)
+ #define DESTROY_THREAD_CONDITION(condition) ((void)0)
+#else
+ #define TC_THREAD_CONDITION_USES_EVENT 1
  typedef struct
  {
     HANDLE event;
@@ -119,6 +127,7 @@ Pthreads on Posix (iPhone, Linux, ...)
 #endif
  #define SIGNAL_THREAD_CONDITION(condition) SetEvent((condition)->event)
  #define DESTROY_THREAD_CONDITION(condition) CloseHandle((condition)->event)
+#endif
 #elif defined(POSIX) || defined(ANDROID)
  typedef pthread_cond_t THREAD_CONDITION_TYPE;
  #define INIT_THREAD_CONDITION(condition) pthread_cond_init((condition), NULL)
