@@ -4,11 +4,18 @@
 #
 # SPDX-License-Identifier: LGPL-2.1-only
 
+import hashlib
 import json
-from io import StringIO
+import os
+import subprocess
+from io import BytesIO, StringIO
 from pathlib import Path
 import tempfile
 import unittest
+import zipfile
+from unittest.mock import patch
+
+import release_preparations as prep
 
 from release_publication import (
     authorization_text,
@@ -376,6 +383,267 @@ class ReleasePublicationTests(unittest.TestCase):
             )
             with self.assertRaisesRegex(ValueError, "source commit"):
                 write_release_manifest(directory, version, TAG, COMMIT, TREE)
+
+
+class PreparationSelectionTests(unittest.TestCase):
+    target = f"TotalCross-release-7.3.1-{COMMIT}"
+    older = f"TotalCross-release-7.3.0-{'d' * 40}"
+
+    def setUp(self):
+        self.current = self.run_record(20)
+        self.current["status"] = "in_progress"
+        self.runs = [self.current]
+        self.jobs = {}
+        self.artifacts = {}
+        env = patch.dict(os.environ, GITHUB_REPOSITORY="TotalCross/totalcross")
+        env.start()
+        self.addCleanup(env.stop)
+        api = patch("subprocess.check_output", side_effect=self.api)
+        api.start()
+        self.addCleanup(api.stop)
+
+    @staticmethod
+    def run_record(rid):
+        # Workflow HEAD may be newer than the tag commit it prepares.
+        return dict(id=rid, head_branch="master", head_sha="e" * 40, run_attempt=1,
+                    event="workflow_dispatch", path=".github/workflows/release.yml",
+                    status="completed", conclusion="failure")
+
+    def add(self, rid, name=None, copy=False):
+        run = self.run_record(rid)
+        self.runs.append(run)
+        made, reused = ("skipped", "success") if copy else ("success", "skipped")
+        steps = {prep.SIGN: made, prep.CREATE: made, prep.REUSE: reused,
+                 prep.VALIDATE: reused, prep.VERIFY: "success", prep.UPLOAD: "success"}
+        job = dict(id=rid * 10, run_id=rid, run_attempt=1, name=prep.PREPARE,
+                   status="completed", conclusion="success",
+                   started_at=f"2026-12-{rid:02}T12:00:00Z", completed_at=f"2026-12-{rid:02}T12:05:00Z",
+                   steps=[dict(name=k, conclusion=v) for k, v in steps.items()])
+        artifact = dict(id=rid * 100, name=name or self.target, expired=False, size_in_bytes=123,
+                        expires_at="2099-01-01T00:00:00Z",
+                        created_at=f"2026-12-{rid:02}T12:04:00Z", digest=f"sha256:{rid:064x}",
+                        workflow_run=dict(id=rid, head_branch="master", head_sha=run["head_sha"]))
+        self.jobs[rid] = [job]
+        self.artifacts[rid] = [artifact]
+        return run, job, artifact
+
+    def api(self, cmd):
+        self.assertEqual(cmd[:4], ["gh", "api", "--paginate", "--slurp"])
+        path = cmd[-1].split("/actions/")[1]
+        if path.startswith("workflows/"):
+            self.assertIn("branch=master&event=workflow_dispatch", path)
+            key, rows = "workflow_runs", self.runs
+        else:
+            _, rid, resource = path.split("/")
+            if resource.startswith("jobs"):
+                self.assertIn("filter=all", resource)
+                key, rows = "jobs", self.jobs[int(rid)]
+            else:
+                key, rows = "artifacts", self.artifacts[int(rid)]
+        # Force a page boundary after every row, including job and artifact pages.
+        return json.dumps([{"total_count": len(rows), key: rows[i:i+1]}
+                           for i in range(max(len(rows), 1))])
+
+    def select(self):
+        return prep.select(self.target, self.current["id"], self.current["run_attempt"])
+
+    def test_730_and_its_reuploads_do_not_block_first_731(self):
+        for i in range(7, 0, -1):
+            self.add(i, self.older, copy=i != 1)
+        self.artifacts[1][0]["expired"] = True
+        self.assertEqual(self.select(), [])
+
+    def test_legacy_failure_without_a_preparation(self):
+        _, job, _ = self.add(1)
+        job.update(name="Create Release", conclusion="failure", steps=[])
+        self.artifacts[1].clear()
+        self.assertEqual(self.select(), [])
+
+    def test_first_exact_producer_even_when_later_jobs_failed(self):
+        _, _, copy = self.add(4, copy=True)
+        self.add(1, self.older)
+        _, _, origin = self.add(2)
+        self.assertEqual(self.select(), [origin, copy])
+
+    def test_missing_original_never_promotes_copy(self):
+        self.add(2, copy=True)
+        with self.assertRaisesRegex(ValueError, "original"):
+            self.select()
+        self.add(1)
+        self.artifacts[1].clear()
+        with self.assertRaisesRegex(ValueError, "Missing"):
+            self.select()
+
+    def test_expired_original_never_promotes_copy(self):
+        self.add(1)[2]["expired"] = True
+        self.add(2, copy=True)
+        with self.assertRaisesRegex(ValueError, "Expired"):
+            self.select()
+
+    def test_conflicting_sha_and_malformed_identity(self):
+        _, _, artifact = self.add(1)
+        for name in (self.target[:-1] + "c", self.older + "-retry", "other", "TotalCross-release-7.3.0"):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                artifact["name"] = name
+                self.select()
+
+    def test_independent_preparations_and_duplicate_uploads(self):
+        _, _, first = self.add(1)
+        self.add(2)[2]["digest"] = first["digest"]
+        with self.assertRaisesRegex(ValueError, "original"):
+            self.select()
+        self.artifacts[1].append(dict(first, id=999))
+        with self.assertRaisesRegex(ValueError, "ambiguous"):
+            self.select()
+
+    def test_copy_must_follow_original_and_have_verified_reuse(self):
+        self.add(2)
+        _, job, item = self.add(1, copy=True)
+        with self.assertRaisesRegex(ValueError, "predates"):
+            self.select()
+        item["name"] = self.older
+        job["steps"] = [s for s in job["steps"] if s["name"] != prep.VALIDATE]
+        with self.assertRaisesRegex(ValueError, "provenance"):
+            self.select()
+
+    def test_reject_bad_artifact_provenance(self):
+        _, _, item = self.add(1)
+        for change in (dict(workflow_run=dict(item["workflow_run"], id=2)),
+                       dict(created_at="2025-01-01T00:00:00Z"), dict(expired=None),
+                       dict(expires_at="2026-01-01T00:00:00Z"), dict(size_in_bytes=0), dict(digest="sha256:bad")):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                self.artifacts[1] = [dict(item, **change)]
+                self.select()
+
+    def test_preserve_original_across_partial_reruns(self):
+        run, job, item = self.add(1)
+        run["run_attempt"] = 2
+        repeated = dict(job, id=99, run_attempt=2)
+        self.jobs[1].insert(0, repeated)
+        self.assertEqual(self.select(), [item])
+        repeated["completed_at"] = "2026-12-01T13:00:00Z"
+        with self.assertRaisesRegex(ValueError, "Multiple"):
+            self.select()
+
+    def test_failed_retry_does_not_hide_success_or_missing_artifact(self):
+        run, job, item = self.add(1)
+        run["run_attempt"] = 2
+        self.jobs[1].append(dict(job, id=98, run_attempt=2, conclusion="failure",
+                                 steps=[dict(name=prep.UPLOAD, conclusion="skipped")]))
+        self.assertEqual(self.select(), [item])
+        self.artifacts[1].clear()
+        with self.assertRaisesRegex(ValueError, "Missing"):
+            self.select()
+
+    def test_current_run_retry_must_not_overwrite_its_own_upload(self):
+        self.add(20)
+        self.runs.pop()
+        self.current["run_attempt"] = 2
+        with self.assertRaisesRegex(ValueError, "new dispatch"):
+            self.select()
+        self.jobs[20][0].update(conclusion="failure", steps=[dict(name=prep.UPLOAD, conclusion="skipped")])
+        self.artifacts[20].clear()
+        self.assertEqual(self.select(), [])
+
+    def test_incomplete_attempts_and_uncertain_upload(self):
+        run, job, _ = self.add(1)
+        run["run_attempt"] = 2
+        with self.assertRaisesRegex(ValueError, "Missing preparation attempt"):
+            self.select()
+        run["run_attempt"] = 1
+        job["conclusion"] = "failure"
+        with self.assertRaisesRegex(ValueError, "Uncertain upload"):
+            self.select()
+        job["steps"] = []
+        with self.assertRaisesRegex(ValueError, "Uncertain upload"):
+            self.select()
+        job["steps"] = [dict(name=prep.UPLOAD, conclusion="skipped")]
+        with self.assertRaisesRegex(ValueError, "orphaned"):
+            self.select()
+
+    def test_fail_closed_on_bad_pages_or_api_faults(self):
+        for response in ([], [{"total_count": 1, "jobs": []}],
+                         [{"total_count": 2, "jobs": [{"id": 5}, {"id": 5}]}],
+                         [{"total_count": 0, "jobs": []}, {"total_count": 1, "jobs": [{"id": 1}]}]):
+            with self.subTest(response=response), patch("subprocess.check_output", return_value=json.dumps(response)):
+                with self.assertRaises(ValueError):
+                    prep.pages("runs/1/jobs", "jobs")
+        with patch("subprocess.check_output", return_value="not JSON"), self.assertRaises(ValueError):
+            self.select()
+        with patch("subprocess.check_output", side_effect=subprocess.CalledProcessError(1, "gh")):
+            with self.assertRaises(subprocess.CalledProcessError):
+                self.select()
+
+    def test_history_boundary_and_concurrency(self):
+        with patch.object(prep, "pages", return_value=[{}] * 1000):
+            with self.assertRaisesRegex(ValueError, "truncated"):
+                self.select()
+        run, _, _ = self.add(1)
+        for status in ("in_progress", "waiting", "queued"):
+            run["status"] = status
+            with self.assertRaisesRegex(ValueError, "Concurrent"):
+                self.select()
+        self.runs.clear()
+        with self.assertRaisesRegex(ValueError, "Current release"):
+            self.select()
+
+    def test_no_fresh_output_after_api_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "output"
+            with patch.dict(os.environ, GITHUB_OUTPUT=str(output), ARTIFACT_NAME=self.target,
+                            GITHUB_RUN_ID="20", GITHUB_RUN_ATTEMPT="1"):
+                self.add(1)
+                with patch("subprocess.check_output", side_effect=subprocess.CalledProcessError(1, "gh")):
+                    with self.assertRaises(subprocess.CalledProcessError):
+                        prep.main()
+                self.assertFalse(output.exists())
+
+    def test_reuse_is_pinned_to_original_and_checks_every_copy(self):
+        _, _, copy = self.add(2, copy=True)
+        _, _, original = self.add(1)
+        archives = {}
+
+        def pack(item, payload, name="release-manifest.json"):
+            data = BytesIO()
+            with zipfile.ZipFile(data, "w") as archive:
+                archive.comment = str(item["id"]).encode()
+                archive.writestr(name, payload)
+            raw = data.getvalue()
+            archives[item["id"]] = raw
+            item.update(digest="sha256:" + hashlib.sha256(raw).hexdigest(), size_in_bytes=len(raw))
+
+        def fetch(cmd, stdout, check):
+            self.assertTrue(check)
+            self.assertEqual(cmd[:2], ["gh", "api"])
+            stdout.write(archives[int(cmd[-1].split("/")[-2])])
+
+        def execute():
+            with tempfile.TemporaryDirectory() as tmp:
+                output = Path(tmp) / "output"
+                with patch.dict(os.environ, GITHUB_OUTPUT=str(output), ARTIFACT_NAME=self.target,
+                                GITHUB_RUN_ID="20", GITHUB_RUN_ATTEMPT="1", RUNNER_TEMP=tmp, SOURCE_TREE=TREE):
+                    with patch("subprocess.run", side_effect=fetch), patch("sys.stdout", new=StringIO()):
+                        prep.main()
+                self.assertEqual(output.read_text(), "run_id=1\n")
+                self.assertEqual((Path(tmp) / "verified-preparation/release-manifest.json").read_bytes(), b"same")
+
+        # Manifest validation itself is exercised with complete payloads above.
+        with patch.object(prep, "validate_prepared_release") as validate:
+            pack(original, b"same")
+            pack(copy, b"same")
+            self.assertNotEqual(original["digest"], copy["digest"])
+            execute()
+            self.assertEqual(validate.call_count, 2)
+            self.assertEqual(validate.call_args.args[1:], ("7.3.1", "v7.3.1", COMMIT, TREE))
+            pack(copy, b"changed")
+            with self.assertRaisesRegex(ValueError, "Divergent"):
+                execute()
+            copy["digest"] = original["digest"]
+            with self.assertRaisesRegex(ValueError, "digest mismatch"):
+                execute()
+            pack(copy, b"same", "../unsafe")
+            with self.assertRaisesRegex(ValueError, "flat"):
+                execute()
 
 
 if __name__ == "__main__":
